@@ -14,13 +14,13 @@ python3 -m venv .venv
 .venv/bin/python -m openwiim_lab
 ```
 
-Open http://localhost:23913. If the lab runs on a remote NUC, forward the port from your workstation:
+Open http://localhost:23913. If the lab runs on a remote Linux host, forward the port from your workstation:
 
 ```bash
-ssh -N -L 23913:127.0.0.1:23913 opensurround@192.168.1.140
+ssh -N -L 23913:127.0.0.1:23913 user@SERVER_IP
 ```
 
-Then open the same localhost address on that workstation. Use the actual NUC IP if it differs.
+Then open the same localhost address on that workstation. Replace `user` and `SERVER_IP` with your server's SSH username and LAN address.
 
 For direct access from a **trusted private LAN**, use a password (username: `lab`):
 
@@ -45,9 +45,9 @@ HTTP Basic authentication without TLS does not encrypt credentials; SSH forwardi
 
 ## First Home Theater experiment
 
-1. Discover or enter the Ultra and the center/surround Pro IP addresses. Make sure SSDP reaches the main LAN rather than only the NUC's isolated AP.
+1. Discover or enter the IP addresses of your Home Theater-compatible players. Make sure SSDP multicast reaches the LAN containing those devices.
 2. Run an API scan individually to see what the current firmware actually returns.
-3. In **State diff**, select the three devices and capture a snapshot named `Stereo`.
+3. In **State diff**, select the relevant devices and capture a snapshot named `Stereo`.
 4. Enable Home Theater in the WiiM Home app, without changing unrelated settings.
 5. Capture `Home Theater`, then compare with the first snapshot. Repeat after changing just one role or setting.
 6. Inspect relevant UPnP service schemas. Export privately for analysis.
