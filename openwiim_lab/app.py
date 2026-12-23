@@ -186,6 +186,13 @@ def create_app(db_path=None):
     def snapshots():
         return store.snapshots()
 
+    @app.get("/api/snapshots/{snapshot_id}")
+    def snapshot_detail(snapshot_id: int):
+        item = store.get_snapshot(snapshot_id)
+        if not item:
+            raise HTTPException(404, "Snapshot not found.")
+        return item
+
     @app.post("/api/compare")
     def compare(req: CompareRequest):
         a, b = store.get_snapshot(req.before), store.get_snapshot(req.after)

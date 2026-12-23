@@ -57,7 +57,7 @@ def classify(status, raw):
     except ValueError:
         return ("acknowledged" if clean.lower() == "ok" else "inconclusive"), raw
     if isinstance(data, dict):
-        for key in ("error", "err", "result", "ret"):
+        for key in ("error", "err", "result", "ret", "status"):
             value = data.get(key)
             if isinstance(value, str) and value.lower() in {"failed", "fail", "error", "unsupported", "unknown command"}:
                 return "rejected", data
@@ -92,7 +92,7 @@ async def identify(ip):
             (d.get("firmware") and (d.get("project") or d.get("DeviceName") or d.get("hardware")))
         ):
             return {"ip": ip, "scheme": scheme, "name": d.get("DeviceName") or d.get("deviceName") or d.get("name") or ip,
-                    "model": d.get("model") or d.get("hardware") or d.get("project") or "",
+                    "model": d.get("model") or d.get("project") or d.get("hardware") or "",
                     "firmware": d.get("firmware") or d.get("version") or "",
                     "uuid": d.get("uuid") or d.get("UUID") or ""}
     return None

@@ -32,7 +32,7 @@
 <section id="scanner" class="page" hidden>
   <div class="panel toolbar"><label>Device<select class="device-select" id="scanDevice"></select></label><button class="primary" id="scan">Run read-only scan</button></div>
   <div class="panel"><h2>Command catalog</h2><div class="table-wrap"><table><thead><tr><th>Command</th><th>Category</th><th>Purpose</th><th>Result</th><th>Latency</th></tr></thead><tbody id="scanRows"></tbody></table></div></div>
-  <div class="panel"><h2>Response</h2><pre id="scanOutput">Select a result to inspect its raw response.</pre></div>
+  <div class="panel"><div class="section-title"><h2>Response</h2><button id="downloadScan">Download scan JSON</button></div><pre id="scanOutput">Select a result to inspect its raw response.</pre></div>
 </section>
 <section id="console" class="page" hidden>
   <form id="consoleForm" class="panel">
@@ -41,21 +41,21 @@
     <div id="experiment" hidden><label>Experimental command<input id="customCommand" placeholder="Exact command (case-sensitive)"></label><label class="check"><input type="checkbox" id="confirm">I understand an unlisted command may change device state.</label></div>
     <button type="submit" class="primary">Send command</button>
   </form>
-  <div class="panel"><div class="section-title"><h2>Response</h2><button id="copyResponse">Copy JSON</button></div><pre id="consoleOutput">No command sent.</pre></div>
+  <div class="panel"><div class="section-title"><h2>Response</h2><div class="inline"><button id="copyResponse">Copy JSON</button><button id="downloadConsole">Download JSON</button></div></div><pre id="consoleOutput">No command sent.</pre></div>
 </section>
 <section id="upnp" class="page" hidden>
-  <div class="panel toolbar"><label>Device<select class="device-select" id="upnpDevice"></select></label><button id="inspect" class="primary">Inspect services</button></div>
+  <div class="panel toolbar"><label>Device<select class="device-select" id="upnpDevice"></select></label><button id="inspect" class="primary">Inspect services</button><button id="downloadUpnp">Download JSON</button></div>
   <div id="services" class="list"><div class="empty">Read device descriptions and service schemas without invoking actions.</div></div>
 </section>
 <section id="snapshots" class="page" hidden>
   <div class="panel"><h2>Capture a snapshot</h2><p>Choose your players, capture their state, make a change in WiiM Home, then capture again.</p>
     <form id="captureForm"><label>Snapshot label<input id="snapshotLabel" placeholder="Before enabling Home Theater" required maxlength="100"></label><div id="snapshotDevices" class="checks"></div><button class="primary" type="submit">Capture snapshot</button></form>
   </div>
-  <div class="panel"><h2>Compare snapshots</h2><form id="compareForm"><div class="grid"><label>Before<select id="before"></select></label><label>After<select id="after"></select></label></div><label class="check"><input id="ignore" type="checkbox" checked>Ignore common playback counters</label><button type="submit" class="primary">Compare</button></form></div>
-  <div class="panel"><div class="section-title"><h2>Changes</h2><span id="diffCount" class="subtle"></span></div><div class="table-wrap"><table><thead><tr><th>Field</th><th>Change</th><th>Before</th><th>After</th></tr></thead><tbody id="diffRows"></tbody></table></div><p id="diffEmpty">Capture two snapshots to see changes.</p></div>
+  <div class="panel"><h2>Compare snapshots</h2><form id="compareForm"><div class="grid"><label>Before<select id="before"></select></label><label>After<select id="after"></select></label></div><label class="check"><input id="ignore" type="checkbox" checked>Ignore common playback counters</label><button type="submit" class="primary">Compare</button></form><div class="inline" style="margin-top:12px;flex-wrap:wrap"><button id="downloadBefore">Download before</button><button id="downloadAfter">Download after</button></div></div>
+  <div class="panel"><div class="section-title"><h2>Changes</h2><span id="diffCount" class="subtle"></span><button id="downloadDiff">Download diff JSON</button></div><div class="table-wrap"><table><thead><tr><th>Field</th><th>Change</th><th>Before</th><th>After</th></tr></thead><tbody id="diffRows"></tbody></table></div><p id="diffEmpty">Capture two snapshots to see changes.</p></div>
 </section>
 <section id="observations" class="page" hidden>
-  <div class="panel"><div class="section-title"><h2>Latest observations by device and firmware</h2><button id="refreshObservations">Refresh</button></div><p>JSON and acknowledgements are evidence of a response, not proof of supported functionality.</p><div class="table-wrap"><table><thead><tr><th>Device</th><th>Firmware</th><th>Command</th><th>Outcome</th><th>Captured</th></tr></thead><tbody id="obsRows"></tbody></table></div><pre id="obsOutput">Select an observation to inspect it.</pre></div>
+  <div class="panel"><div class="section-title"><h2>Latest observations by device and firmware</h2><div class="inline"><button id="refreshObservations">Refresh</button><button id="downloadObs">Download JSON</button></div></div><p>JSON and acknowledgements are evidence of a response, not proof of supported functionality.</p><div class="table-wrap"><table><thead><tr><th>Device</th><th>Firmware</th><th>Command</th><th>Outcome</th><th>Captured</th></tr></thead><tbody id="obsRows"></tbody></table></div><pre id="obsOutput">Select an observation to inspect it.</pre></div>
 </section>
 <footer>OpenWiiM Lab · Local research data stays on this server. Exports may contain private device information.</footer>
 </main></div>

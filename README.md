@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.1.0** is an initial hardware-testing preview.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.1.1** is an initial hardware-testing preview.
 
 ## Quick start (Debian/Linux)
 
@@ -39,7 +39,7 @@ HTTP Basic authentication without TLS does not encrypt credentials; SSH forwardi
 - Sequential scanner and command console; JSON, acknowledgement, rejection, inconclusive and transport outcomes remain distinct.
 - UPnP service descriptions, action arguments and state variables (inspection, not action execution).
 - Multi-device snapshots with nested State Diff and optional common playback-counter filtering.
-- Local SQLite observations keyed by IP, firmware and command; raw JSON export.
+- Local SQLite observations keyed by IP, firmware and command; raw JSON export and individual result downloads from each research view.
 - Responsive web UI, with Manrope / IBM Plex Mono font stacks and system fallback; no remote assets.
 - Single-process service; no background scans or device changes by default.
 
@@ -68,6 +68,6 @@ Default database: `data/lab.sqlite3`; override using `OPENWIIM_DB`. Data, packet
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The automated tests use simulated responses; physical WiiM Ultra/Pro/Mini testing is pending. See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+The automated tests use simulated responses; an initial physical WiiM Ultra scan has succeeded; expanded catalog and WiiM Pro/Mini testing are pending. See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Independent project; not affiliated with WiiM/Linkplay. MIT license.

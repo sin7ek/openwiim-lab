@@ -31,6 +31,8 @@ class NetworkTests(unittest.TestCase):
                               ("<html>bad</html>", "inconclusive"), ('{"error":"unsupported"}', "rejected")]:
             self.assertEqual(network.classify(200, raw)[0], expected)
         self.assertEqual(network.classify(302, "redirect")[0], "http_error")
+        self.assertEqual(network.classify(200, '{"status":"Failed"}')[0], "rejected")
+        self.assertEqual(network.classify(200, '{"status":"play"}')[0], "json")
 
     def test_upnp(self):
         desc = """<root xmlns="urn:schemas-upnp-org:device-1-0"><device><serviceList><service>
@@ -58,6 +60,7 @@ class DiffTests(unittest.TestCase):
         changes = state_diff({"a":{"vol":2,"curpos":1,"old":False}}, {"a":{"vol":3,"curpos":9,"new":1}})
         self.assertEqual({c["path"] for c in changes}, {"/a/vol","/a/old","/a/new"})
         self.assertEqual(len(state_diff({"curpos":1},{"curpos":2},False)),1)
+        self.assertEqual(state_diff({"date":"a","time":"1","update_check_count":"1"}, {"date":"b","time":"2","update_check_count":"2"}), [])
 
     def test_type_and_pointer(self):
         self.assertEqual(state_diff({"x/y":True},{"x/y":1})[0]["path"],"/x~1y")
@@ -100,6 +103,8 @@ class AppTests(unittest.TestCase):
             a=self.client.post("/api/snapshots",json={"label":"before","ips":[DEVICE["ip"]]}).json()
             b=self.client.post("/api/snapshots",json={"label":"after","ips":[DEVICE["ip"]]}).json()
             self.assertEqual(self.client.post("/api/compare",json={"before":a["id"],"after":b["id"]}).json(),[])
+            self.assertEqual(self.client.get(f"/api/snapshots/{a['id']}").json(), a)
+            self.assertEqual(self.client.get("/api/snapshots/99999").status_code, 404)
             export=self.client.get("/api/export").json()
             self.assertEqual(len(export["snapshots"]),2)
             self.assertEqual(len(export["observations"]),len(COMMANDS))

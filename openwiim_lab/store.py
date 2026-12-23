@@ -83,7 +83,7 @@ class Store:
 
 
 # Ignore common rapidly changing playback counters by default, not whole player status.
-VOLATILE = {"curpos", "offset_pts", "uptime", "timestamp", "currentTime", "systemTime"}
+VOLATILE = {"curpos", "offset_pts", "uptime", "timestamp", "currentTime", "systemTime", "date", "time", "update_check_count"}
 MISSING = object()
 
 
