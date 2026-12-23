@@ -1,0 +1,208 @@
+import asyncio
+import base64
+import ipaddress
+import os
+import re
+import secrets
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import __version__, network
+from .catalog import COMMANDS, entries
+from .store import Store, state_diff
+
+STATIC = Path(__file__).parent / "static"
+
+
+class Target(BaseModel):
+    ip: str
+
+
+class Console(Target):
+    command: str = Field(min_length=1, max_length=200)
+    confirm: bool = False
+
+
+class SnapshotRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=100)
+    ips: list[str] = Field(min_length=1, max_length=16)
+
+
+class CompareRequest(BaseModel):
+    before: int
+    after: int
+    ignore_volatile: bool = True
+
+
+def create_app(db_path=None):
+    store = Store(db_path or os.environ.get("OPENWIIM_DB", "data/lab.sqlite3"))
+    password = os.environ.get("OPENWIIM_PASSWORD", "")
+    experimental = os.environ.get("OPENWIIM_EXPERIMENTAL") == "1"
+    app = FastAPI(title="OpenWiiM Lab", version=__version__, docs_url=None, redoc_url=None)
+    lock = asyncio.Lock()
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        host = request.url.hostname or ""
+        try:
+            if host not in ("localhost", "testserver") and not ipaddress.ip_address(host).is_loopback:
+                network.local_ip(host)
+        except ValueError:
+            return JSONResponse({"detail": "Use localhost or a private IP address."}, status_code=400)
+        origin = request.headers.get("origin")
+        if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+            return JSONResponse({"detail": "Cross-origin requests are not allowed."}, status_code=403)
+        if password:
+            try:
+                raw = request.headers.get("authorization", "")
+                valid = raw.startswith("Basic ") and secrets.compare_digest(
+                    base64.b64decode(raw[6:], validate=True), f"lab:{password}".encode())
+            except ValueError:
+                valid = False
+            if not valid:
+                return JSONResponse({"detail": "Authentication required."}, status_code=401,
+                                    headers={"WWW-Authenticate": 'Basic realm="OpenWiiM Lab"'})
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    def target(ip):
+        try:
+            ip = network.local_ip(ip)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        device = store.device(ip)
+        if not device:
+            raise HTTPException(404, "Add or discover this device first.")
+        return device
+
+    async def refresh(device):
+        fresh = await network.identify(device["ip"])
+        if not fresh:
+            raise HTTPException(502, f"No WiiM/Linkplay response from {device['ip']}.")
+        store.save_device(fresh)
+        return fresh
+
+    async def scan(device):
+        reports = []
+        for obj in entries():
+            reports.append(await network.command(device["ip"], device["scheme"], obj["command"]))
+            await asyncio.sleep(.075)
+        store.record(device, reports)
+        return reports
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/api/info")
+    def info():
+        return {"version": __version__, "experimental": experimental, "catalog": entries()}
+
+    @app.get("/api/devices")
+    def devices():
+        return store.devices()
+
+    @app.post("/api/discover")
+    async def discover():
+        async with lock:
+            try:
+                found = await network.discover()
+            except OSError as exc:
+                raise HTTPException(502, f"SSDP failed: {exc}") from exc
+            for d in found:
+                store.save_device(d)
+        return found
+
+    @app.post("/api/devices")
+    async def add(req: Target):
+        try:
+            ip = network.local_ip(req.ip)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        async with lock:
+            d = await network.identify(ip)
+            if not d:
+                raise HTTPException(502, "No validated WiiM/Linkplay response.")
+            store.save_device(d)
+        return d
+
+    @app.post("/api/scan")
+    async def scan_device(req: Target):
+        async with lock:
+            return await scan(await refresh(target(req.ip)))
+
+    @app.post("/api/console")
+    async def console(req: Console):
+        if req.command not in COMMANDS:
+            if not experimental or not req.confirm:
+                raise HTTPException(403, "Unlisted commands need experimental mode and explicit confirmation.")
+            if not re.fullmatch(r"[A-Za-z0-9_:. +,/-]+", req.command):
+                raise HTTPException(400, "Unsupported experimental command characters.")
+        async with lock:
+            d = await refresh(target(req.ip))
+            report = await network.command(d["ip"], d["scheme"], req.command)
+            store.record(d, [report])
+        return report
+
+    @app.post("/api/upnp")
+    async def upnp(req: Target):
+        async with lock:
+            d = target(req.ip)
+            if not d.get("location"):
+                try:
+                    location = (await asyncio.to_thread(network.ssdp_search)).get(d["ip"])
+                except OSError as exc:
+                    raise HTTPException(502, str(exc)) from exc
+                if not location:
+                    raise HTTPException(404, "No SSDP description for this IP; check LAN multicast.")
+                d["location"] = location
+                store.save_device(d)
+            try:
+                return await network.inspect_upnp(d["ip"], d["location"])
+            except (ValueError, OSError, network.httpx.HTTPError, TimeoutError, network.ET.ParseError) as exc:
+                raise HTTPException(502, str(exc) or type(exc).__name__) from exc
+
+    @app.post("/api/snapshots")
+    async def capture(req: SnapshotRequest):
+        payload = {}
+        async with lock:
+            for ip in dict.fromkeys(req.ips):
+                d = await refresh(target(ip))
+                reports = await scan(d)
+                payload[ip] = {"identity": {"uuid": d["uuid"], "firmware": d["firmware"], "model": d["model"]},
+                               "commands": {r["command"]: {"outcome": r["outcome"], "data": r["data"]}
+                                            for r in reports}}
+            id = store.snapshot(req.label, payload)
+        return store.get_snapshot(id)
+
+    @app.get("/api/snapshots")
+    def snapshots():
+        return store.snapshots()
+
+    @app.post("/api/compare")
+    def compare(req: CompareRequest):
+        a, b = store.get_snapshot(req.before), store.get_snapshot(req.after)
+        if not a or not b:
+            raise HTTPException(404, "Snapshot not found.")
+        return state_diff(a["payload"], b["payload"], req.ignore_volatile)
+
+    @app.get("/api/observations")
+    def observations():
+        return store.observations()
+
+    @app.get("/api/export")
+    def export():
+        return JSONResponse({"version": __version__, "devices": store.devices(), "catalog": entries(),
+                             "observations": store.observations(), "snapshots": [
+                                 store.get_snapshot(s["id"]) for s in store.snapshots()]},
+                            headers={"Content-Disposition": 'attachment; filename="openwiim-lab.json"'})
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app

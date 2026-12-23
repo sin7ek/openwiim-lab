@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenWiiM Lab
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/openwiim-lab
+Environment=OPENWIIM_DB=%h/openwiim-lab/data/lab.sqlite3
+ExecStart=%h/openwiim-lab/.venv/bin/python -m openwiim_lab
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
