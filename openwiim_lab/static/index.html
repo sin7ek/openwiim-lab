@@ -11,6 +11,7 @@
   <div class="brand"><div class="mark">◎</div><div>OpenWiiM <b>Lab</b><small id="version">API research</small></div></div>
   <nav aria-label="Main navigation">
     <button class="nav active" data-tab="devices">Devices</button>
+    <button class="nav" data-tab="groups">Group explorer</button>
     <button class="nav" data-tab="scanner">API scanner</button>
     <button class="nav" data-tab="console">API console</button>
     <button class="nav" data-tab="upnp">UPnP explorer</button>
@@ -28,6 +29,31 @@
   </div>
   <div class="section-title"><h2>Registered devices</h2><span id="count" class="subtle"></span></div>
   <div class="device-grid" id="deviceList"></div>
+</section>
+<section id="groups" class="page" hidden>
+  <div class="panel">
+    <div class="toolbar group-toolbar"><label>Group leader<select class="device-select" id="groupDevice"></select></label><label>Poll interval<select id="groupInterval"><option value="2000">2 seconds</option><option value="3000" selected>3 seconds</option><option value="5000">5 seconds</option><option value="10000">10 seconds</option></select></label><button class="primary" id="groupRefresh">Read topology</button><button id="groupToggle">Start live monitor</button></div>
+    <div class="section-title group-options"><label class="check"><input type="checkbox" id="groupSaved" checked>Include saved group profiles</label><span id="groupStatus" class="subtle" role="status" aria-live="polite">Not sampled</span></div>
+    <p>Read-only polling stops when you leave this page or hide the browser tab. It never activates a group.</p>
+  </div>
+  <div class="panel">
+    <div class="section-title"><h2>Active topology</h2><button id="downloadGroup">Download topology JSON</button></div>
+    <div id="groupTopology" class="topology"><div class="empty">Read a group leader to inspect its current state.</div></div>
+    <div id="groupWarnings" class="group-warnings"></div>
+  </div>
+  <div class="panel">
+    <div class="section-title"><h2>Saved profiles</h2><span id="profileStatus" class="subtle"></span></div>
+    <div id="groupProfiles" class="profile-list"><p>Not sampled.</p></div>
+  </div>
+  <div class="panel">
+    <div class="section-title"><h2>Live events</h2><span id="groupEventCount" class="subtle">0 events</span></div>
+    <p>Records the first sample, changes in topology and manual markers. Volume changes and member-list order alone do not trigger events.</p>
+    <div class="inline marker-form"><input id="groupMarker" maxlength="120" placeholder="e.g. Selected Home Theater in WiiM Home" aria-label="Event marker"><button id="groupMark">Add marker</button></div>
+    <div class="inline wrap-actions"><button id="downloadMonitor">Download monitor JSON</button><button id="clearMonitor">Clear log</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Time</th><th>Event</th><th>Mode / detail</th><th>Members</th></tr></thead><tbody id="groupEvents"></tbody></table></div>
+    <pre id="groupEventRaw">Select an event to inspect it.</pre>
+  </div>
+  <details class="panel"><summary>Latest raw API responses</summary><pre id="groupRaw">No response yet.</pre></details>
 </section>
 <section id="scanner" class="page" hidden>
   <div class="panel toolbar"><label>Device<select class="device-select" id="scanDevice"></select></label><button class="primary" id="scan">Run read-only scan</button></div>

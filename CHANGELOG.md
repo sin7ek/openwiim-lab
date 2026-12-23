@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — 2026-12-24
+
+- Read-only Group Explorer: active topology, conservative home-theater role interpretation, unknown-code handling and follower/leader hints.
+- Live topology polling with configurable intervals, event markers, bounded browser-side log and JSON downloads; ignores follower list ordering and volume-only changes.
+- Add saved group profile probe, readout and change detection; profiles are separate from active groups.
+- Document sanitized physical-device observations and the next authorized app-traffic research workflow. No verified Home Theater setters yet.
+
 ## 0.1.1 — 2026-12-23
 
 - Fix JSON failure classification after a physical WiiM Ultra returned a failure status with HTTP 200.

@@ -8,7 +8,11 @@
 - [ ] Validate with physical WiiM Ultra, Pro and Mini (HTTP/HTTPS, wired and wireless)
 
 ## v0.2 — Real-device research
-- Home Theater mode, center and surround assignments, topology and grouping
+- [x] Observe and document active group types, center and surround assignments on Ultra/Pro
+- [x] Read-only Group Explorer and live topology monitor with marker/export workflow
+- [x] Add saved-profile read probe and sanitized research documentation
+- [ ] Hardware-validate the new monitor and saved-profile reader
+- [ ] Verify Home Theater activation and role assignment commands (no speculative writes)
 - Compare individual acoustic settings, PEQ, RoomFit, delay and crossover
 - Expand catalog from verified real-device observations and pywiim sources
 - Firmware/device comparison view; redact exports; improve snapshot field filters

@@ -12,6 +12,7 @@ CATALOG = [
     ("getPlayerStatus", "Playback", "Player state", OFFICIAL),
     ("getPlayerStatusEx", "Playback", "Extended player state (compatibility probe)", COMMUNITY),
     ("getSlaveList", "Grouping", "Multiroom followers (legacy spelling)", COMMUNITY),
+    ("multiroom:getnamegrouplist", "Grouping", "Saved group definitions and current group ID", "https://cvdlinden.github.io/wiim-httpapi/tags/Multiroom.html"),
     ("multiroom:getSlaveList", "Grouping", "Multiroom followers (alternate syntax)", GROUP_RESEARCH),
     ("getMetaInfo", "Playback", "Current media metadata", CURL_RESEARCH),
     ("getNewAudioOutputHardwareMode", "Audio", "Current output hardware mode", CURL_RESEARCH),

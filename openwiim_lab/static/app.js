@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
+const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
 let devices=[],catalog=[],experimental=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
@@ -11,10 +11,10 @@ function downloadButton(id,name,fn){$(id).onclick=()=>run("Preparing download…
 function status(message,error=false){$("status").textContent=message;$("status").classList.toggle("error",error)}
 async function api(path,body){let response=await fetch("/api/"+path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:pretty(data.detail));return data}
 async function run(label,fn){if(busy)return;busy=true;status(label);document.querySelectorAll("main button").forEach(b=>b.disabled=true);try{await fn();status("Ready")}catch(e){status(e.message,true)}finally{busy=false;document.querySelectorAll("main button").forEach(b=>b.disabled=false)}}
-function tab(name){document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==name);document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));$("heading").textContent=tabs[name][0];$("subtitle").textContent=tabs[name][1];if(name==="observations")run("Loading observations…",loadObs)}
+function tab(name){if(name!=="groups")stopGroupMonitor();document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==name);document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));$("heading").textContent=tabs[name][0];$("subtitle").textContent=tabs[name][1];if(name==="observations")run("Loading observations…",loadObs)}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 function fill(select,items){const old=select.value;select.replaceChildren(...items.map(([value,label])=>{let o=el("option",label);o.value=value;return o}));if(items.some(i=>String(i[0])===old))select.value=old}
-async function loadDevices(){devices=await api("devices");$("count").textContent=devices.length+" registered";$("deviceList").replaceChildren();if(!devices.length)$("deviceList").append(el("div","No players registered. Discover your network or add a device by IP.","empty"));for(let d of devices){const box=el("article",undefined,"device");box.append(el("small",d.model||"Linkplay"),el("h3",d.name),el("small",d.ip+" · "+d.scheme.toUpperCase(),"ip"),el("small","Firmware: "+(d.firmware||"unknown")));let btn=el("button","Explore API");btn.onclick=()=>{tab("scanner");$("scanDevice").value=d.ip};box.append(btn);$("deviceList").append(box)}document.querySelectorAll(".device-select").forEach(s=>fill(s,devices.map(d=>[d.ip,d.name+" · "+d.ip])));let selected=new Set([...$("snapshotDevices").querySelectorAll(":checked")].map(x=>x.value));$("snapshotDevices").replaceChildren(...devices.map(d=>{let l=el("label",undefined,"check"),i=el("input");i.type="checkbox";i.value=d.ip;i.checked=!selected.size||selected.has(d.ip);l.append(i,document.createTextNode(d.name+" ("+d.ip+")"));return l}))}
+async function loadDevices(){devices=await api("devices");$("count").textContent=devices.length+" registered";$("deviceList").replaceChildren();if(!devices.length)$("deviceList").append(el("div","No players registered. Discover your network or add a device by IP.","empty"));for(let d of devices){const box=el("article",undefined,"device");box.append(el("small",d.model||"Linkplay"),el("h3",d.name),el("small",d.ip+" · "+d.scheme.toUpperCase(),"ip"),el("small","Firmware: "+(d.firmware||"unknown")));let btn=el("button","Explore API");btn.onclick=()=>{tab("scanner");$("scanDevice").value=d.ip;$("scanDevice").onchange()};box.append(btn);$("deviceList").append(box)}document.querySelectorAll(".device-select").forEach(s=>fill(s,devices.map(d=>[d.ip,d.name+" · "+d.ip])));let selected=new Set([...$("snapshotDevices").querySelectorAll(":checked")].map(x=>x.value));$("snapshotDevices").replaceChildren(...devices.map(d=>{let l=el("label",undefined,"check"),i=el("input");i.type="checkbox";i.value=d.ip;i.checked=!selected.size||selected.has(d.ip);l.append(i,document.createTextNode(d.name+" ("+d.ip+")"));return l}))}
 function choose(id){let ip=$(id).value;if(!ip)throw Error("Register a player first.");return ip}
 $("discover").onclick=()=>run("Searching LAN…",async()=>{let found=await api("discover",{});await loadDevices();if(!found.length)throw Error("No validated players found via SSDP. Try adding by IP.")});
 $("add").onsubmit=e=>{e.preventDefault();run("Validating player…",async()=>{await api("devices",{ip:$("ip").value.trim()});$("ip").value="";await loadDevices()})};
@@ -37,5 +37,55 @@ downloadButton("downloadObs","observations",()=>downloads.observations);
 function snapshotDownload(id){if(!$(id).value)throw Error("Select a saved snapshot.");return api("snapshots/"+$(id).value)}
 downloadButton("downloadBefore","snapshot-before",()=>snapshotDownload("before"));
 downloadButton("downloadAfter","snapshot-after",()=>snapshotDownload("after"));
+// Group monitor: a single client-side poll loop, never a background service.
+const groupMonitor={live:false,timer:null,inFlight:false,generation:0,last:null,signature:null,events:[],samples:0,dropped:0};
+const groupNames={ungrouped:"Ungrouped",multiroom:"Multiroom",home_theater:"Home Theater",follower:"Follower",unknown:"Unknown"};
+function groupMode(m){return groupNames[m]||"Unknown"}
+function groupStatus(message,error=false){$("groupStatus").textContent=message;$("groupStatus").classList.toggle("group-live",groupMonitor.live&&!error)}
+function groupControls(){ $("groupToggle").textContent=groupMonitor.live?"Stop live monitor":"Start live monitor"; $("groupDevice").disabled=groupMonitor.live; $("groupInterval").disabled=groupMonitor.live; $("groupSaved").disabled=groupMonitor.live; }
+function stopGroupMonitor(){if(!groupMonitor.live)return;groupMonitor.live=false;groupMonitor.generation++;clearTimeout(groupMonitor.timer);groupMonitor.timer=null;groupControls();groupStatus("Monitoring stopped. Log retained.")}
+function renderGroup(sample){
+ const t=sample.topology,root=$("groupTopology");root.replaceChildren();
+ let leader=el("article",undefined,"device topology-leader");
+ leader.append(el("small",t.mode==="follower"?"SELECTED FOLLOWER":"SELECTED PLAYER"),el("h3",sample.device.name||sample.device.ip),el("small",sample.device.ip+" · "+(sample.device.model||"Linkplay"),"ip"),el("h3",groupMode(t.mode),"mode-title"),el("small","group_type: "+(t.group_type??"—")+" · surround: "+(t.surround??"—")+" · followers: "+(t.member_count??"—")));
+ if(t.mode==="follower"&&t.leader_ip){leader.append(el("small","Reported leader: "+t.leader_ip));if(devices.some(d=>d.ip===t.leader_ip)){let b=el("button","Select reported leader");b.onclick=()=>{stopGroupMonitor();$("groupDevice").value=t.leader_ip;groupSelectionChanged();sampleGroup(false)};leader.append(b)}}
+ root.append(leader);
+ if(t.members.length){root.append(el("div","Reported followers","topology-link"));const grid=el("div",undefined,"topology-members");for(let m of t.members){let card=el("article",undefined,"device topology-member");card.append(el("small",m.role),el("h3",m.name||m.ip||"Unknown member"),el("small",m.ip||"Address unknown","ip"),el("div","group_channel: "+(m.group_channel??"—"),"channel"),el("small","channel: "+(m.channel??"—")+" · volume: "+(m.volume??"—")+" · mute: "+(m.mute??"—")));grid.append(card)}root.append(grid)}
+ else if(t.member_count===0&&t.mode==="ungrouped")root.append(el("div","No active followers reported.","empty"));
+ $("groupWarnings").replaceChildren(...t.warnings.map(x=>el("div",x,"group-warning")));
+ const profiles=sample.saved.profiles,profileRoot=$("groupProfiles");profileRoot.replaceChildren();$("profileStatus").textContent=sample.saved.outcome;
+ if(profiles===null)profileRoot.append(el("p","No readable saved-profile list returned."));
+ else if(!profiles.length)profileRoot.append(el("p","No saved profiles reported."));
+ else for(let p of profiles){if(!p||typeof p!=="object")continue;let row=el("div",undefined,"profile"),left=el("div");left.append(el("strong",p.group_name||"Unnamed profile"),el("p","group_type: "+(p.group_type??"—")+" · members: "+(Array.isArray(p.slavelist)?p.slavelist.length:"—")));let current=sample.saved.current_group_id!=null&&sample.saved.current_group_id!==""&&p.group_id===sample.saved.current_group_id;row.append(left,el("span",current?"Reported current":"Saved","tag "+(current?"json":"")));profileRoot.append(row)}
+ $("groupRaw").textContent=pretty(sample.raw);
+}
+function appendGroupEvent(event){groupMonitor.events.push(event);if(groupMonitor.events.length>200){groupMonitor.events.shift();groupMonitor.dropped++}renderGroupEvents()}
+function renderGroupEvents(){const m=groupMonitor;$("groupEventCount").textContent=m.events.length+" events · "+m.samples+" samples"+(m.dropped?" · "+m.dropped+" older dropped":"");$("groupEvents").replaceChildren(...[...m.events].reverse().map(e=>{let tr=el("tr"),td=el("td"),b=el("button",e.kind,"table-btn");b.onclick=()=>{$("groupEventRaw").textContent=pretty(e)};td.append(b);tr.append(el("td",new Date(e.captured).toLocaleTimeString(),"code"),td,el("td",e.note||groupMode(e.sample?.topology.mode)),el("td",e.sample?.topology.member_count??"—"));return tr}))}
+function scheduleGroup(){if(groupMonitor.live){clearTimeout(groupMonitor.timer);groupMonitor.timer=setTimeout(()=>sampleGroup(true),Number($("groupInterval").value))}}
+async function sampleGroup(loop){
+ if(groupMonitor.inFlight||busy){if(loop)scheduleGroup();return}
+ let ip=$("groupDevice").value;if(!ip){stopGroupMonitor();groupStatus("Register or select a player first.",true);return}
+ let generation=groupMonitor.generation;groupMonitor.inFlight=true;groupStatus("Reading "+ip+"…");
+ try{
+   const sample=await api("groups",{ip,include_saved:$("groupSaved").checked});
+   if(generation!==groupMonitor.generation)return;
+   groupMonitor.samples++;groupMonitor.last=sample;renderGroup(sample);
+   const sig=JSON.stringify(sample.signature),previous=groupMonitor.signature;
+   if(previous!==sig){appendGroupEvent({kind:previous===null?"Baseline":"Change",captured:sample.captured,sample});groupMonitor.signature=sig}else renderGroupEvents();
+   groupStatus((groupMonitor.live?"Live · ":"Read at ")+new Date(sample.captured).toLocaleTimeString());
+ }catch(e){if(generation===groupMonitor.generation){groupStatus(e.message,true);let prev=groupMonitor.events.at(-1);if(prev?.kind!=="Error"||prev.note!==e.message)appendGroupEvent({kind:"Error",captured:new Date().toISOString(),note:e.message,ip});groupMonitor.signature=null}}
+ finally{groupMonitor.inFlight=false;if(groupMonitor.live)scheduleGroup()}
+}
+function groupSelectionChanged(){groupMonitor.generation++;groupMonitor.signature=null;groupMonitor.last=null;$("groupTopology").replaceChildren(el("div","Read the selected player to inspect its current state.","empty"));$("groupWarnings").replaceChildren();$("groupProfiles").replaceChildren(el("p","Not sampled."));$("profileStatus").textContent="";$("groupRaw").textContent="No response yet.";groupStatus("Not sampled")}
+$("groupDevice").onchange=groupSelectionChanged;
+$("groupRefresh").onclick=()=>sampleGroup(false);
+$("groupToggle").onclick=()=>{if(groupMonitor.live){stopGroupMonitor();return}if(!$("groupDevice").value){groupStatus("Register a player first.",true);return}groupMonitor.live=true;groupMonitor.generation++;groupMonitor.signature=null;groupControls();sampleGroup(true)};
+$("groupMark").onclick=()=>{let note=$("groupMarker").value.trim();if(!note){groupStatus("Enter a marker description first.",true);return}appendGroupEvent({kind:"Marker",captured:new Date().toISOString(),note,ip:$("groupDevice").value});$("groupMarker").value=""};
+$("clearMonitor").onclick=()=>{if(groupMonitor.events.length&&!confirm("Clear monitor history? Download it first if needed."))return;groupMonitor.events=[];groupMonitor.samples=0;groupMonitor.dropped=0;groupMonitor.signature=null;renderGroupEvents();$("groupEventRaw").textContent="Select an event to inspect it."};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopGroupMonitor()});
+window.addEventListener("pagehide",stopGroupMonitor);
+downloadButton("downloadGroup","topology",()=>groupMonitor.last);
+downloadButton("downloadMonitor","group-monitor",()=>({events:groupMonitor.events,samples:groupMonitor.samples,dropped:groupMonitor.dropped,latest:groupMonitor.last}));
+
 $("export").onclick=e=>{if(!confirm("Export contains raw responses, device addresses and potentially private data. Download locally?"))e.preventDefault()};
 run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;$("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});

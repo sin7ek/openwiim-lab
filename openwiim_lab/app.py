@@ -13,13 +13,18 @@ from pydantic import BaseModel, Field
 
 from . import __version__, network
 from .catalog import COMMANDS, entries
-from .store import Store, state_diff
+from .store import Store, state_diff, now
+from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize
 
 STATIC = Path(__file__).parent / "static"
 
 
 class Target(BaseModel):
     ip: str
+
+
+class GroupRequest(Target):
+    include_saved: bool = True
 
 
 class Console(Target):
@@ -132,6 +137,18 @@ def create_app(db_path=None):
                 raise HTTPException(502, "No validated WiiM/Linkplay response.")
             store.save_device(d)
         return d
+
+    @app.post("/api/groups")
+    async def groups(req: GroupRequest):
+        # Fixed allowlisted queries only. Never follow an IP advertised by a player.
+        async with lock:
+            d = target(req.ip)
+            status = await network.command(d["ip"], d["scheme"], STATUS_COMMAND)
+            active = await network.command(d["ip"], d["scheme"], ACTIVE_COMMAND)
+            saved = await network.command(d["ip"], d["scheme"], SAVED_COMMAND) if req.include_saved else None
+            result = normalize(d, status, active, saved)
+            result["captured"] = now()
+            return result
 
     @app.post("/api/scan")
     async def scan_device(req: Target):
