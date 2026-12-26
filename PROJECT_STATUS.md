@@ -1,7 +1,7 @@
 # Project status
 
 - Repository: sin7ek/openwiim-lab
-- Version: 0.4.0 preview
+- Version: 0.4.1 preview
 - Port: 23913
 - Target: existing OpenSurround Debian NUC, on main home LAN
 - Stack: Python/FastAPI/httpx, SQLite, static vanilla JS UI
@@ -10,3 +10,5 @@
 - Physical-device comparisons identified observed group types and both Pro role codes. Saved profile reads and activation in both directions have been hardware-tested. APK research identifies external height setup and codes 11–13; the opt-in lab control wrapper has been physically confirmed in both directions. New 5.1.2 research tab reads capabilities and builds an offline proposal only; APK gate targets Ultimate, Ultra firmware support remains unknown. The development environment itself cannot reach physical players.
 - Existing OpenSurround and OpenAcoustic Lab deployments are independent and unchanged.
 - See ROADMAP.md for pending work.
+
+- Firmware explorer and offline PCAP analyzer added. Physical capture confirms identical candidate bodies on surround and height streams; independent height playback remains unverified. No firmware image acquired or packet playback attempted.

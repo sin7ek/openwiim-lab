@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.1** is a hardware-testing preview with active topology and live grouping research.
 
 ## Quick start (Debian/Linux)
 
@@ -143,3 +143,17 @@ node tests/test_ui.js
 The automated tests use simulated responses; physical Ultra and Pro comparisons established observed group codes; the live explorer, saved-profile query and underlying activation command have been tested on hardware; the new research probes still need hardware validation. See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Independent project; not affiliated with WiiM/Linkplay. MIT license.
+
+
+## Firmware and transport research (0.4.1)
+
+- Firmware explorer reads two fixed OTA metadata/status getters on registered,
+  identity-checked devices. It does not initiate updates or contact the OTA
+  service. Downloaded reports omit device IDs, MACs, names and addresses.
+- Transport analyzer accepts classic Ethernet PCAP (16 MiB, 100,000 packets,
+  16 streams maximum); recognizes observed IPv4 UDP port 26002 framing.
+  It compares sequence/tick-aligned candidate data bodies and reports packet
+  sizes, capture timing and candidate bitrate. Downloaded reports omit endpoints
+  and payload bytes. Captures are processed in memory, not persisted.
+- See [transport research](docs/TRANSPORT_RESEARCH.md) for the actual Ultra/Pro/Mini
+  experiment. Role 13 activation is verified; independent height output is not.

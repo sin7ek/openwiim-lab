@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
+const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],firmware:["Firmware explorer","Compare reported firmware images and OTA metadata."],transport:["Transport analyzer","Inspect and compare captured Linkplay UDP streams without replay."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
 let devices=[],catalog=[],experimental=false,groupControl=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
@@ -52,6 +52,30 @@ $("heightPreview").onclick=()=>run("Building offline profile preview…",async()
 downloadButton("downloadResearch","height-research",()=>downloads.research);
 downloadButton("downloadHeight","height-preview",()=>downloads.height);
 function resultRows(results=[]){let by=new Map(results.map(r=>[r.command,r]));$("scanRows").replaceChildren(...catalog.map(c=>{let r=by.get(c.command),tr=el("tr"),cmd=el("td"),button=el("button",c.command,"table-btn");button.onclick=()=>{$("scanOutput").textContent=pretty(r||c)};cmd.append(button);let tag=el("span",r?r.outcome:"Not tested","tag "+(r?.outcome||"")),td=el("td");td.append(tag);tr.append(cmd,el("td",c.category),el("td",c.description),td,el("td",r?r.elapsed_ms+" ms":"—"));return tr}))}
+const firmwareResults=new Map();
+function renderFirmware(){
+ const items=[...firmwareResults.entries()];
+ $("firmwareRows").replaceChildren(...items.map(([ip,r])=>{let tr=el("tr");tr.append(el("td",devices.find(d=>d.ip===ip)?.name||ip),el("td",r.ota_firmware||r.reported_firmware||"Unknown"),el("td",r.images?.map(i=>i.name+": "+i.version).join(", ")||"None reported"),el("td",r.status_code??r.status_outcome??r.error??"Unknown"));return tr}));
+ downloads.firmware=items.map(([,r],i)=>({player:"Player "+(i+1),...r}));
+ $("firmwareRaw").textContent=pretty(downloads.firmware);
+}
+async function readFirmware(ips){
+ for(const ip of ips){try{firmwareResults.set(ip,await api("firmware",{ip}))}catch(e){firmwareResults.set(ip,{error:"Read failed"})}renderFirmware()}
+}
+$("firmwareRead").onclick=()=>run("Reading OTA metadata…",()=>readFirmware([choose("firmwareDevice")]));
+$("firmwareAll").onclick=()=>run("Reading firmware metadata…",async()=>{if(!devices.length)throw Error("Register a player first.");firmwareResults.clear();await readFirmware(devices.map(d=>d.ip))});
+downloadButton("firmwareDownload","firmware",()=>downloads.firmware);
+$("transportAnalyze").onclick=()=>run("Analyzing capture…",async()=>{
+ const file=$("transportFile").files?.[0];if(!file)throw Error("Choose a PCAP file first.");if(file.size>16*1024*1024)throw Error("Capture exceeds 16 MiB.");
+ const response=await fetch("/api/transport/analyze",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
+ const data=await response.json();if(!response.ok)throw Error(data.detail||"Analysis failed.");
+ const r=data.report;downloads.transport=r;
+ $("transportRows").replaceChildren(...r.streams.map(s=>{let tr=el("tr"),local=data.local_streams.find(x=>x.stream===s.stream);tr.append(el("td",s.stream+" · "+local.destination+":"+local.destination_port),el("td",s.candidate_data_frames),el("td",s.frames_per_second??"—"),el("td",s.candidate_body_bitrate_bps==null?"—":Math.round(s.candidate_body_bitrate_bps/1000)+" kbps"));return tr}));
+ $("transportComparisons").replaceChildren(...(r.comparisons.length?r.comparisons.map(c=>el("p",c.streams.join(" / ")+": "+c.identical_candidate_bodies+" / "+c.matched_sequence_and_tick+" matching candidate bodies; "+c.identical_full_udp_payloads+" fully identical UDP payloads.")):[el("p","No comparable data streams found.")]));
+ $("transportRaw").textContent=pretty(r);
+});
+downloadButton("transportDownload","transport",()=>downloads.transport);
+
 $("scan").onclick=()=>run("Scanning device…",async()=>{let results=await api("scan",{ip:choose("scanDevice")});downloads.scan=results;resultRows(results);$("scanOutput").textContent=pretty(results)});
 $("scanDevice").onchange=()=>{downloads.scan=null;resultRows();$("scanOutput").textContent="Select a result to inspect its raw response."};
 $("consoleForm").onsubmit=e=>{e.preventDefault();run("Sending command…",async()=>{let custom=experimental?$("customCommand").value.trim():"";let command=custom||$("knownCommand").value;let report=await api("console",{ip:choose("consoleDevice"),command,confirm:!!custom&&$("confirm").checked});downloads.console=report;$("consoleOutput").textContent=pretty(report);$("confirm").checked=false})};

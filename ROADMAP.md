@@ -31,3 +31,14 @@
 - [ ] Standalone/deactivation and profile restoration: verify separately before enabling
 - Collaborate with pywiim upstream; expose verified controls to OpenAcoustic Lab and Home Assistant
 - GitHub tagged releases after hardware validation
+
+
+## v0.4 — Evidence-driven transport research
+- [x] Read-only firmware component and OTA status comparison with redacted export
+- [x] Analyze classic Ethernet PCAP, header hypothesis, stream timing and aligned body comparison
+- [x] Document role-13 activation and negative independent-height listening result
+- [ ] Capture full leader/receiver negotiation on owned hardware, compare controlled sources
+- [ ] Identify actual media codec, clock and receiver session negotiation without speculative writes
+- [ ] Measure acoustic delay and independently routed channel playback
+- [ ] Investigate publicly available, authorized firmware images; no firmware modification
+- [ ] Evaluate an isolated OpenSurround sender only after protocol and receiver support are established

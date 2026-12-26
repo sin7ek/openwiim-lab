@@ -17,6 +17,7 @@ from .store import Store, state_diff, now
 from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as_dict, integer
 from .group_control import profile_plan, activation_command, verified, uuid_key
 from .research import PROBES, summarize, preview_height_pair
+from . import firmware, transport
 
 STATIC = Path(__file__).parent / "static"
 
@@ -232,6 +233,28 @@ def create_app(db_path=None):
                 raise HTTPException(409, str(exc)) from exc
             result["captured"] = now()
             return result
+
+    @app.post("/api/firmware")
+    async def firmware_info(req: Target):
+        async with lock:
+            d = await research_identity(req.ip)
+            reports = [await network.command(d["ip"], d["scheme"], cmd) for cmd in firmware.COMMANDS]
+            return firmware.summarize(d, *reports)
+
+    @app.post("/api/transport/analyze")
+    async def transport_analyze(request: Request):
+        if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
+            raise HTTPException(415, "Send a classic PCAP as application/octet-stream.")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > transport.MAX_CAPTURE:
+                raise HTTPException(413, "Capture exceeds 16 MiB.")
+            raw.extend(chunk)
+        try:
+            async with lock:
+                return await asyncio.to_thread(transport.analyze, bytes(raw))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/scan")
     async def scan_device(req: Target):

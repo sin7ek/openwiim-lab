@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-26
+
+- Add read-only Firmware Explorer with redacted JSON downloads and multi-device comparison.
+- Add offline PCAP Transport Analyzer for observed port 26002 framing, stream comparison, timing and anonymized export.
+- Document physical surround/height duplication and byte-equal candidate data bodies; no independent height or Atmos support claimed.
+
 ## 0.4.0 — 2026-12-26
 
 - Add separate 5.1.2 research tab, fixed read-only capability probes, JSON downloads and offline role-13 profile preview with untouched source backup. No experimental write controls.

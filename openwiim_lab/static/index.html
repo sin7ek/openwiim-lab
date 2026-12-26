@@ -13,6 +13,8 @@
     <button class="nav active" data-tab="devices">Devices</button>
     <button class="nav" data-tab="groups">Group explorer</button>
     <button class="nav" data-tab="research">5.1.2 research</button>
+    <button class="nav" data-tab="firmware">Firmware explorer</button>
+    <button class="nav" data-tab="transport">Transport analyzer</button>
     <button class="nav" data-tab="scanner">API scanner</button>
     <button class="nav" data-tab="console">API console</button>
     <button class="nav" data-tab="upnp">UPnP explorer</button>
@@ -74,7 +76,18 @@
     <div id="heightSummary" role="status" class="group-warnings">No preview generated.</div>
     <details><summary>Proposed profile and backup</summary><pre id="heightRaw">No preview yet.</pre></details>
   </div>
-  <div class="panel"><h2>Channel evidence</h2><div class="table-wrap"><table><thead><tr><th>Saved role</th><th>Channel</th><th>Evidence</th></tr></thead><tbody><tr><td>Center</td><td>3</td><td>Hardware</td></tr><tr><td>Surround pair</td><td>10</td><td>Hardware</td></tr><tr><td>Height left</td><td>11</td><td>APK</td></tr><tr><td>Height right</td><td>12</td><td>APK</td></tr><tr><td>Height pair</td><td>13</td><td>APK</td></tr></tbody></table></div><p>APK 3.6.15.261208: external height setup is listed for WiiM_Ultimate only. WiiM Bar has a separate height-audio setting. No unverified write controls are enabled.</p></div>
+  <div class="panel"><h2>Channel evidence</h2><div class="table-wrap"><table><thead><tr><th>Saved role</th><th>Channel</th><th>Evidence</th></tr></thead><tbody><tr><td>Center</td><td>3</td><td>Hardware</td></tr><tr><td>Surround pair</td><td>10</td><td>Hardware</td></tr><tr><td>Height left</td><td>11</td><td>APK</td></tr><tr><td>Height right</td><td>12</td><td>APK</td></tr><tr><td>Height pair</td><td>13</td><td>APK + active topology; independent audio unverified</td></tr></tbody></table></div><p>APK 3.6.15.261208: external height setup is listed for WiiM_Ultimate only. WiiM Bar has a separate height-audio setting. No unverified write controls are enabled.</p></div>
+</section>
+<section id="firmware" class="page" hidden>
+  <div class="panel"><h2>OTA metadata</h2><p>Read firmware components and raw update status from registered players. No update, cloud query or download is initiated.</p>
+    <div class="toolbar"><label>Player<select class="device-select" id="firmwareDevice"></select></label><button class="primary" id="firmwareRead">Read player</button><button id="firmwareAll">Read all</button><button id="firmwareDownload">Download redacted JSON</button></div>
+  </div>
+  <div class="panel"><h2>Firmware comparison</h2><div class="table-wrap"><table><thead><tr><th>Player</th><th>Firmware</th><th>Images</th><th>OTA status</th></tr></thead><tbody id="firmwareRows"></tbody></table></div><pre id="firmwareRaw">No results yet.</pre></div>
+</section>
+<section id="transport" class="page" hidden>
+  <div class="panel"><h2>Local PCAP analysis</h2><p>Classic Ethernet PCAP, up to 16 MiB. IPv4 UDP destination port 26002. No decoding, injection or persistent capture storage.</p><label for="transportFile">Capture file</label><input id="transportFile" type="file" accept=".pcap,.cap"><div class="inline wrap-actions"><button class="primary" id="transportAnalyze">Analyze capture</button><button id="transportDownload">Download anonymized JSON</button></div></div>
+  <div class="panel"><h2>UDP streams</h2><div class="table-wrap"><table><thead><tr><th>Stream / destination</th><th>Data frames</th><th>Frames/s</th><th>Body bitrate</th></tr></thead><tbody id="transportRows"></tbody></table></div></div>
+  <div class="panel"><h2>Stream comparison</h2><div id="transportComparisons">No capture analyzed.</div><details><summary>Header hypothesis, sequence and capture timing</summary><pre id="transportRaw">No results yet.</pre></details><p>Capture arrival times are not acoustic synchronization or end-to-end delay. Matching data bodies are not proof of receiver decoding.</p></div>
 </section>
 <section id="scanner" class="page" hidden>
   <div class="panel toolbar"><label>Device<select class="device-select" id="scanDevice"></select></label><button class="primary" id="scan">Run read-only scan</button></div>

@@ -87,6 +87,21 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/devices",json={"ip":"8.8.8.8"}).status_code,400)
         self.assertEqual(self.client.post("/api/console",json={"ip":DEVICE["ip"],"command":"reboot","confirm":True}).status_code,403)
 
+    def test_research_endpoints(self):
+        from test_transport import pcap, frame
+        self.assertEqual(self.client.post("/api/transport/analyze",content=b"bad",headers={"Content-Type":"application/octet-stream"}).status_code,400)
+        capture=pcap([frame(2,1,480,b"A"*400)])
+        result=self.client.post("/api/transport/analyze",content=capture,headers={"Content-Type":"application/octet-stream"})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json()["report"]["packet_count"],1)
+        self.assertEqual(self.client.post("/api/firmware",json={"ip":DEVICE["ip"]}).status_code,404)
+        with patch.object(network,"identify",AsyncMock(return_value=DEVICE.copy())), patch.object(network,"command",side_effect=response) as cmd:
+            self.client.post("/api/devices",json={"ip":DEVICE["ip"]})
+            result=self.client.post("/api/firmware",json={"ip":DEVICE["ip"]})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual([x.args[2] for x in cmd.call_args_list],["getMvRemoteUpdateDeviceOtaInfo","getMvRemoteUpdateStatus"])
+            self.assertEqual(result.json()["writes_sent"],0)
+
     def test_discovery_scan_snapshots_and_export(self):
         with patch.object(network,"discover",AsyncMock(return_value=[DEVICE.copy()])), \
              patch.object(network,"identify",AsyncMock(return_value=DEVICE.copy())), \

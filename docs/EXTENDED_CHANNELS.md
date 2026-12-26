@@ -182,3 +182,16 @@ height audio, source decoding, actual channel separation, or sync.
 The original-profile activation path was previously verified; Ultra
 full-list deletion/restoration has not yet been tested. The research UI
 continues to block experimental height writes pending further validation.
+
+
+## Playback follow-up — 2026-12-26
+
+Initial listening suggested height output, but repeated channel-isolation
+listening showed surround left/right and top left/right playing together on
+the corresponding side, including with TV passthrough. Plex reported direct
+play of EAC3 5.1 + Atmos; WiiM Home displayed AC3. This does not establish
+the actual HDMI payload format. A subsequent network capture showed identical
+candidate data bodies in all 2,371 matched surround/height frames. See
+[transport research](TRANSPORT_RESEARCH.md). Do not advertise independent
+5.1.2 or Atmos decoding on Ultra on this evidence. Role-13 receiver membership
+remains verified.
