@@ -107,3 +107,41 @@ The new UI/API has simulated tests, and existing profile activation was
 physically confirmed in both directions on Ultra firmware 5.2.836052
 and Pro firmware 4.8.833748. New research probes and preview still need
 physical validation.
+
+## Physical capability reads — 2026-12-26
+
+Ultra (5.2.836052) and two Pro units (4.8.833748), while ordinary multiroom
+was active: eight of ten targeted getters returned JSON on all three;
+both Bar EQGetChannels profile requests returned explicit Failed status.
+The failure is for the exact requests, not a proof of absent height decoding.
+
+| Observation | Ultra | Pro (both) |
+| --- | --- | --- |
+| wmrm_version / wmrm_sub_ver | 4.3 / 7 | 4.3 / 7 |
+| wmrm_capability | 127 (0x7f) | 63 (0x3f) |
+| audio_channel_config | 1.0 | 1.0 |
+| leadtime / realtime_cache_limit | 800 / 800 | 800 / 800 |
+| HDMI cache setting | 70 | 70 |
+| optical cache setting | 70 | 800 |
+| OutputDelay.EnableMicroDelay | true | true |
+| OutputDelay.PerOutputDelay | false | false |
+| OutputDelay range / step (us) | -1000000 to 1000000 / 100 | same |
+| RC LevelMatch / TimeAlign advertised | yes / yes | absent |
+
+Cache settings are reported configuration, not measured end-to-end delay.
+Runtime HDMI cache was 0 on all three at capture; the Ultra additionally
+reported optical runtime cache 0. No native height output was tested.
+
+Follow-up static trace: the height receiver selection path (classes3.dex
+0x4e5fe4, around instruction 435) excludes the leader, Bar and WiiM Sub,
+then checks bit index 5 of wmrm_capability via the helper at 0x2a689c
+(mask 0x20). Both tested Pro units satisfy this particular receiver gate,
+which is distinct from the Ultimate-only leader UI gate. The same bit is
+used for center and surround receiver selection. The meaning of the Ultra's
+additional bit 6 (mask 0x40) is still unverified. It must not be interpreted
+as Atmos or height decoding. An extra registered Pro with bit 5 set is a
+reasonable receiver candidate for a future isolated test.
+
+Additional app-traced getter: GetSyncPlayExtraDelay (0x2086a0). This is a
+candidate for reading the reported synchronization delay; verify the
+returned schema and units separately. No setter used.
