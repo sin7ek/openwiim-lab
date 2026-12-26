@@ -33,6 +33,8 @@ def role(mode, group_channel, channel):
             return "Center"
         if group_channel == 10:
             return "Surround pair"
+        if group_channel in (11, 12, 13):
+            return {11: "Height left (APK candidate)", 12: "Height right (APK candidate)", 13: "Height pair (APK candidate)"}[group_channel]
         return "Unknown theater role"
     return CHANNELS.get(channel, "Unknown channel")
 

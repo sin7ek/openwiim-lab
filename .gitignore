@@ -6,3 +6,7 @@ data/
 *.sqlite3*
 *.pcap*
 openwiim-lab.json
+upload/
+*.apk
+*.xapk
+*.dex

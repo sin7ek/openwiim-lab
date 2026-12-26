@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field
 from . import __version__, network
 from .catalog import COMMANDS, entries
 from .store import Store, state_diff, now
-from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize
+from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as_dict, integer
+from .group_control import profile_plan, activation_command, verified, uuid_key
 
 STATIC = Path(__file__).parent / "static"
 
@@ -25,6 +26,11 @@ class Target(BaseModel):
 
 class GroupRequest(Target):
     include_saved: bool = True
+
+
+class ActivateRequest(Target):
+    group_id: str = Field(min_length=1, max_length=128)
+    confirm: bool = False
 
 
 class Console(Target):
@@ -47,6 +53,7 @@ def create_app(db_path=None):
     store = Store(db_path or os.environ.get("OPENWIIM_DB", "data/lab.sqlite3"))
     password = os.environ.get("OPENWIIM_PASSWORD", "")
     experimental = os.environ.get("OPENWIIM_EXPERIMENTAL") == "1"
+    group_control = os.environ.get("OPENWIIM_GROUP_CONTROL") == "1"
     app = FastAPI(title="OpenWiiM Lab", version=__version__, docs_url=None, redoc_url=None)
     lock = asyncio.Lock()
 
@@ -108,7 +115,7 @@ def create_app(db_path=None):
 
     @app.get("/api/info")
     def info():
-        return {"version": __version__, "experimental": experimental, "catalog": entries()}
+        return {"version": __version__, "experimental": experimental, "group_control": group_control, "catalog": entries()}
 
     @app.get("/api/devices")
     def devices():
@@ -138,17 +145,54 @@ def create_app(db_path=None):
             store.save_device(d)
         return d
 
+    async def group_sample(d, include_saved=True):
+        status = await network.command(d["ip"], d["scheme"], STATUS_COMMAND)
+        active = await network.command(d["ip"], d["scheme"], ACTIVE_COMMAND)
+        saved = await network.command(d["ip"], d["scheme"], SAVED_COMMAND) if include_saved else None
+        result = normalize(d, status, active, saved)
+        result["captured"] = now()
+        return result
+
     @app.post("/api/groups")
     async def groups(req: GroupRequest):
-        # Fixed allowlisted queries only. Never follow an IP advertised by a player.
         async with lock:
-            d = target(req.ip)
-            status = await network.command(d["ip"], d["scheme"], STATUS_COMMAND)
-            active = await network.command(d["ip"], d["scheme"], ACTIVE_COMMAND)
-            saved = await network.command(d["ip"], d["scheme"], SAVED_COMMAND) if req.include_saved else None
-            result = normalize(d, status, active, saved)
-            result["captured"] = now()
-            return result
+            return await group_sample(target(req.ip), req.include_saved)
+
+    @app.post("/api/groups/activate")
+    async def activate(req: ActivateRequest):
+        if not group_control or not req.confirm:
+            raise HTTPException(403, "Enable group control and explicitly confirm activation.")
+        async with lock:
+            registered = target(req.ip)
+            d = await network.identify(registered["ip"])
+            if not d or not uuid_key(registered.get("uuid")) or uuid_key(d.get("uuid")) != uuid_key(registered.get("uuid")):
+                raise HTTPException(409, "Leader identity changed or unavailable; register it again.")
+            before = await group_sample(d)
+            status = as_dict(before["raw"][STATUS_COMMAND])
+            if not status or integer(status.get("group")) != 0 or before["topology"]["mode"] not in ("ungrouped", "multiroom", "home_theater"):
+                raise HTTPException(409, "Selected device is not a confirmed group leader.")
+            try:
+                plan = profile_plan(before["raw"][SAVED_COMMAND], req.group_id, d, store.devices())
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            if verified(plan, before):
+                return {"verified": True, "outcome": "already_active", "before": before, "after": before, "write": None}
+            # Query only registered addresses, check UUID again before issuing a write.
+            for member in plan["slavelist"]:
+                fresh = await network.identify(member["ipv4"])
+                if not fresh or uuid_key(fresh.get("uuid")) != uuid_key(member["uuid"]):
+                    raise HTTPException(409, "Saved member identity changed or unavailable; register current IPs.")
+            write = await network.command(d["ip"], d["scheme"], activation_command(plan))
+            after = before
+            # Never repeat a write, even if the request times out. Read back the state.
+            for _ in range(5):
+                await asyncio.sleep(2)
+                after = await group_sample(d)
+                if verified(plan, after):
+                    break
+            ok = verified(plan, after)
+            return {"verified": ok, "outcome": "verified" if ok else "unverified",
+                    "before": before, "after": after, "write": write}
 
     @app.post("/api/scan")
     async def scan_device(req: Target):

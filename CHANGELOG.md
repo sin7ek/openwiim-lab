@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 — 2026-12-26
+
+- Opt-in saved-profile activation with strict member identity and topology verification, explicit confirmation, no automatic write retries, and JSON result download.
+- Static APK research identifies external height setup and saved channel codes 11/12/13; candidate labels only, no speculative height writes.
+- Local REST endpoint for Home Assistant and updated research documentation.
+
 ## 0.2.0 — 2026-12-24
 
 - Read-only Group Explorer: active topology, conservative home-theater role interpretation, unknown-code handling and follower/leader hints.

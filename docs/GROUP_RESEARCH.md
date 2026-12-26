@@ -38,8 +38,7 @@ lists `multiroom:getnamegrouplist`, which may return `grouplist` and
 `current_group_id`. [Community stereo-pair observations](https://forum.wiimhome.com/threads/beta-test-stereo-pair.9475/page-6)
 show richer saved records, including group types, names, IDs and follower
 channel assignments. This is a separate namespace from actual live topology
-and the exact behavior needs hardware validation. No saved-group write or
-activation command is verified yet.
+and the reader has since been tested on hardware. Existing saved-profile activation is now hardware verified in both directions; see [APK research](APK_RESEARCH.md).
 
 The [Linkplay WiiM SDK](https://github.com/Linkplay2020/wiim) exposes local
 UPnP and HTTP control and generic multiroom operations. That is not evidence
@@ -82,14 +81,12 @@ TLS generally hides request paths and bodies from ordinary packet captures.
 A capture alone may only establish peers, ports, and timing. Do not disable
 device security or assume decryptability. First inspect cleartext UPnP
 schemas, saved group profile reads, and public SDK code. Do not guess or
-batch potentially state-changing commands. The existing experimental console
-requires explicit opt-in and does not provide verified theater setters.
+batch potentially state-changing commands. The experimental console requires explicit opt-in; verified saved-profile activation is available separately in Group Control.
 
 ## Upstream handoff
 
 The numeric fixture and mode/role observations above are sanitized: no
 household addresses, UUIDs, names, track metadata, or raw captures are
 included. Tests reproduce the observed numeric shape using synthetic
-identities. Before an upstream contribution, validate the new saved-profile
-endpoint and monitor on hardware and report firmware-specific results with
+identities. Before an upstream contribution, validate the new control wrapper on hardware and report firmware-specific results with
 all private values removed. No upstream change has been submitted.

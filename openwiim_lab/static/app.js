@@ -1,10 +1,10 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
-let devices=[],catalog=[],experimental=false,busy=false;
+let devices=[],catalog=[],experimental=false,groupControl=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
-const downloads={scan:null,console:null,upnp:null,diff:null,observations:null};
+const downloads={scan:null,console:null,upnp:null,diff:null,observations:null,activation:null};
 function downloadJSON(name,data){if(data===null||data===undefined)throw Error("No result yet. Run the corresponding operation first.");const blob=new Blob([pretty(data)+"\n"],{type:"application/json"}),url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="openwiim-"+name+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function downloadButton(id,name,fn){$(id).onclick=()=>run("Preparing download…",async()=>downloadJSON(name,await fn()))}
 
@@ -56,8 +56,30 @@ function renderGroup(sample){
  const profiles=sample.saved.profiles,profileRoot=$("groupProfiles");profileRoot.replaceChildren();$("profileStatus").textContent=sample.saved.outcome;
  if(profiles===null)profileRoot.append(el("p","No readable saved-profile list returned."));
  else if(!profiles.length)profileRoot.append(el("p","No saved profiles reported."));
- else for(let p of profiles){if(!p||typeof p!=="object")continue;let row=el("div",undefined,"profile"),left=el("div");left.append(el("strong",p.group_name||"Unnamed profile"),el("p","group_type: "+(p.group_type??"—")+" · members: "+(Array.isArray(p.slavelist)?p.slavelist.length:"—")));let current=sample.saved.current_group_id!=null&&sample.saved.current_group_id!==""&&p.group_id===sample.saved.current_group_id;row.append(left,el("span",current?"Reported current":"Saved","tag "+(current?"json":"")));profileRoot.append(row)}
+ else for(let p of profiles){if(!p||typeof p!=="object")continue;let row=el("div",undefined,"profile"),left=el("div");left.append(el("strong",p.group_name||"Unnamed profile"),el("p","group_type: "+(p.group_type??"—")+" · members: "+(Array.isArray(p.slavelist)?p.slavelist.length:"—")));let current=sample.saved.current_group_id!=null&&sample.saved.current_group_id!==""&&p.group_id===sample.saved.current_group_id;const roles={3:"Center",10:"Surround pair",11:"Height left (APK)",12:"Height right (APK)",13:"Height pair (APK)"};
+ if(Number(p.group_type)===3&&Array.isArray(p.slavelist))left.append(el("small",p.slavelist.map(m=>(m.name||m.uuid||"Unknown")+": "+(roles[m.channel]||"Role "+m.channel)).join(" · ")));
+ let actions=el("div",undefined,"inline wrap-actions");actions.append(el("span",current?"Reported current":"Saved","tag "+(current?"json":"")));
+ if(groupControl&&!current&&["ungrouped","multiroom","home_theater"].includes(t.mode)&&p.group_id&&[0,3].includes(Number(p.group_type))&&Array.isArray(p.slavelist)&&p.slavelist.length&&p.slavelist.every(m=>m&& (Number(p.group_type)===3?[3,10].includes(Number(m.channel)):Number(m.channel)===-1))){
+  let b=el("button","Activate");b.onclick=()=>activateProfile(sample,p);actions.append(b);
+ }
+ row.append(left,actions);profileRoot.append(row)}
  $("groupRaw").textContent=pretty(sample.raw);
+}
+function activateProfile(sample,profile){
+ if(busy||groupMonitor.inFlight||$("groupDevice").value!==sample.device.ip)return;
+ if(!confirm("Activate "+(profile.group_name||profile.group_id)+" on "+sample.device.name+"? Playback or group membership may change."))return;
+ stopGroupMonitor();
+ return run("Activating saved profile…",async()=>{
+   let result=await api("groups/activate",{ip:sample.device.ip,group_id:profile.group_id,confirm:true});
+   downloads.activation=result;
+   $("activationOutput").textContent=pretty(result);
+   if($("groupDevice").value===sample.device.ip){
+    groupMonitor.last=result.after;groupMonitor.signature=JSON.stringify(result.after.signature);renderGroup(result.after);
+    appendGroupEvent({kind:result.verified?"Activation verified":"Activation unverified",captured:result.after.captured,sample:result.after});
+    groupStatus(result.verified?"Activation verified by readback.":"Activation not verified; inspect raw responses.",!result.verified);
+   }
+   if(!result.verified)throw Error("Activation not verified. No automatic retry was sent.");
+ });
 }
 function appendGroupEvent(event){groupMonitor.events.push(event);if(groupMonitor.events.length>200){groupMonitor.events.shift();groupMonitor.dropped++}renderGroupEvents()}
 function renderGroupEvents(){const m=groupMonitor;$("groupEventCount").textContent=m.events.length+" events · "+m.samples+" samples"+(m.dropped?" · "+m.dropped+" older dropped":"");$("groupEvents").replaceChildren(...[...m.events].reverse().map(e=>{let tr=el("tr"),td=el("td"),b=el("button",e.kind,"table-btn");b.onclick=()=>{$("groupEventRaw").textContent=pretty(e)};td.append(b);tr.append(el("td",new Date(e.captured).toLocaleTimeString(),"code"),td,el("td",e.note||groupMode(e.sample?.topology.mode)),el("td",e.sample?.topology.member_count??"—"));return tr}))}
@@ -84,8 +106,9 @@ $("groupMark").onclick=()=>{let note=$("groupMarker").value.trim();if(!note){gro
 $("clearMonitor").onclick=()=>{if(groupMonitor.events.length&&!confirm("Clear monitor history? Download it first if needed."))return;groupMonitor.events=[];groupMonitor.samples=0;groupMonitor.dropped=0;groupMonitor.signature=null;renderGroupEvents();$("groupEventRaw").textContent="Select an event to inspect it."};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopGroupMonitor()});
 window.addEventListener("pagehide",stopGroupMonitor);
+downloadButton("downloadActivation","group-activation",()=>downloads.activation);
 downloadButton("downloadGroup","topology",()=>groupMonitor.last);
 downloadButton("downloadMonitor","group-monitor",()=>({events:groupMonitor.events,samples:groupMonitor.samples,dropped:groupMonitor.dropped,latest:groupMonitor.last}));
 
 $("export").onclick=e=>{if(!confirm("Export contains raw responses, device addresses and potentially private data. Download locally?"))e.preventDefault()};
-run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;$("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});
+run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;$("controlNotice").textContent=groupControl?"Group Control enabled. Activate only existing verified profile types.":"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});

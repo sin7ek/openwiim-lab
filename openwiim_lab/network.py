@@ -5,7 +5,7 @@ import json
 import re
 import socket
 import time
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlsplit, urljoin, quote_plus
 from xml.etree import ElementTree as ET
 
 import httpx
@@ -73,7 +73,13 @@ async def command(ip, scheme, name):
     start = time.monotonic()
     report = {"ip": ip, "scheme": scheme, "command": name, "http_status": None, "data": None}
     try:
-        status, raw = await get_text(f"{scheme}://{ip}/httpapi.asp", {"command": name})
+        url = f"{scheme}://{ip}/httpapi.asp"
+        prefix = "multiroom:setcurrentnamegroup:"
+        if name.startswith(prefix):
+            # Match the app's literal prefix and encode the JSON suffix exactly once.
+            status, raw = await get_text(url + "?command=" + prefix + quote_plus(name[len(prefix):]))
+        else:
+            status, raw = await get_text(url, {"command": name})
         outcome, data = classify(status, raw)
         report.update(http_status=status, outcome=outcome, data=data)
     except (httpx.HTTPError, TimeoutError, ValueError) as exc:

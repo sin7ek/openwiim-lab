@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.2.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.3.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Quick start (Debian/Linux)
 
@@ -70,7 +70,42 @@ from active followers.
 
 See [Group research](docs/GROUP_RESEARCH.md) for verified read-side codes,
 limitations, a protocol research workflow and upstream handoff notes.
-No Home Theater setter has been verified or enabled.
+Saved-profile activation is hardware-verified in both directions between
+multiroom and Home Theater. See [APK research](docs/APK_RESEARCH.md) for
+channel definitions, evidence levels and 5.1.2 research.
+
+## Group Control (opt-in)
+
+Register the leader and all profile members first. Stop the lab, then start:
+
+```bash
+export OPENWIIM_GROUP_CONTROL=1
+.venv/bin/python -m openwiim_lab
+```
+
+For direct LAN access also set the password as described above and add
+`--host 0.0.0.0`. In Group Explorer, read the leader with saved profiles
+included, then confirm **Activate** on an existing profile. The lab sends
+one request, polls for matching current profile, group type, member UUIDs
+and roles, and reports verified or unverified. It never retries a write
+automatically. Download the activation result for troubleshooting.
+Playback/group membership may change. Unknown roles, unsupported modes,
+missing or ambiguous member identities and followers are refused.
+
+Home Assistant / REST clients can use the same local endpoint:
+
+```bash
+curl -u lab -X POST http://localhost:23913/api/groups/activate \
+  -H 'Content-Type: application/json' \
+  -d '{"ip":"192.168.10.10","group_id":"REPLACE_WITH_SAVED_ID","confirm":true}'
+```
+
+Replace the example IP and ID with the registered leader and saved ID.
+Omit `-u lab` only if no password is configured on localhost. Check
+`verified` in the response: HTTP success alone does not establish activation.
+The new wrapper has automated mock tests; physical verification applies
+to the underlying command, not yet this UI/API wrapper. Experimental
+height roles remain disabled for writes.
 
 ## Experimental console
 
@@ -88,6 +123,6 @@ Default database: `data/lab.sqlite3`; override using `OPENWIIM_DB`. Data, packet
 node tests/test_ui.js
 ```
 
-The automated tests use simulated responses; physical Ultra and Pro comparisons established observed group codes; the new live explorer and saved-profile query are pending hardware validation. See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+The automated tests use simulated responses; physical Ultra and Pro comparisons established observed group codes; the live explorer, saved-profile query and underlying activation command have been tested on hardware; the new control wrapper still needs hardware validation. See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Independent project; not affiliated with WiiM/Linkplay. MIT license.
