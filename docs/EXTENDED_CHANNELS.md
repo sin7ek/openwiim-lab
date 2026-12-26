@@ -152,3 +152,12 @@ this numeric field to the sync-audio settings display with the `ms` unit
 (classes3.dex 0x2a2860 → 0x4bfa84 → 0x2a2950). These are reported extra
 synchronization delay settings, not measured acoustic timing differences.
 `SetSyncPlayExtraDelay:` exists in the APK (0x2089e4); no write tested.
+
+Follow-up Mini capability read (project Muzo_Mini, 4.6.833047): WMRM
+4.3 / subversion 7, wmrm_capability 63 (0x3f), same receiver bit 5 as the
+Pro. It was standalone at capture. Seven of the ten probes returned JSON;
+GetAcousticCapability and both Bar EQ getters returned Failed. Leadtime
+and realtime_cache_limit both 800; source-cache table reported 800 for
+all listed sources, including HDMI (a generic field, not evidence of a
+physical HDMI input). Receiver selection bit is present, but actual role
+13 acceptance and audio output remain untested. No profile writes sent.
