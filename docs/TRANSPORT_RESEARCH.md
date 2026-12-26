@@ -140,3 +140,89 @@ must be considered when interpreting captures.
 Next: capture both leader-to-receiver directions for two receivers
 simultaneously with a known own test signal; compare discovery and control
 timelines. No media decoding, packet injection or firmware writes are needed.
+
+## All-channel hardware mirror and codec identification — 2026-12-26
+
+Hardware mirroring on the owner's OpenWrt DSA bridge provided a single
+Ethernet capture of Ultra-to-Center, Surround and experimental Height
+traffic. The switch accepted a match-all ingress mirror with hardware
+offload required; a physical NUC interface in promiscuous mode received
+the frames. See the [Linux MediaTek DSA implementation discussion](https://lists.openwall.net/netdev/2020/03/06/93)
+and [kernel fix](https://lkml.iu.edu/2404.1/08964.html).
+Use only authorized LAN captures; enable temporarily and delete the
+specific filter afterwards. Example (replace interface names for your
+topology; inspect existing qdiscs first, do not overwrite existing rules):
+
+    tc qdisc add dev SOURCE clsact
+    tc filter add dev SOURCE ingress pref 49152 matchall skip_sw action mirred egress mirror dev MONITOR
+    tc -s filter show dev SOURCE ingress
+    tc filter del dev SOURCE ingress pref 49152
+
+If clsact already exists, omit the first command. Require in_hw and verify
+with a filtered capture on the physical monitor NIC; Linux cooked any
+does not enable promiscuous mode. Avoid bridging the monitor port back into
+the LAN. This is a tested approach on one switch/firmware, not universal
+OpenWrt support.
+
+The 108.53-second Ethernet capture has 43,185 packets, including 10,853
+consecutive type-5 data frames per receiver with matching sequence/tick.
+Surround and Height bodies are identical in all 10,853 pairs; Center
+matches 2,896 and differs in 7,957. The latter is a constant body in this
+capture; after 28.955 s Surround and Height vary while Center remains
+constant. These are transport observations, not proof of actual speaker
+output or HDMI decoding. The 18 MiB capture was analyzed with a temporary
+offline size-limit override; the web application's 16 MiB limit is unchanged.
+
+### Strong codec evidence: LC3plus High-Resolution
+
+- Candidate 400-byte body splits into independently varying **200-byte
+  mono blocks** at UDP offsets 56 and 256. In the 10,853-frame Surround
+  capture, both halves match a common constant block in 2,896 frames;
+  only the first matches in 5,721, only the second in 2,147, neither in 89.
+  The constant body is two exact copies of the 200-byte block, each
+  predominantly zero. Physical left/right ordering still needs labeled
+  test-vector confirmation.
+- Using the installed [Google liblc3](https://github.com/google/liblc3)
+  HR API (see [header](https://android.googlesource.com/platform/external/liblc3/+/refs/heads/master/include/lc3.h)),
+  encoding 480 zero-valued signed-16 samples with HR mode, 48,000 Hz,
+  10,000 us and 200 output bytes creates a byte-exact match to that
+  captured constant block. This is a locally generated synthetic
+  reference, not a copied audio excerpt.
+- Sequentially decoded each observed 200-byte half with independent
+  decoder state at the same parameters. PCM was discarded in memory;
+  only return status and aggregate metrics retained. All 119,896 blocks
+  across five captures returned success (including 22,117 non-constant
+  blocks). Ordinary LC3 and alternate HR rates/durations did not accept
+  all non-constant blocks in the long capture. In particular standard
+  48 kHz/10 ms LC3 accepted only 4,764 of 8,046 non-constant blocks,
+  whereas HR 48 kHz/10 ms accepted all 8,046. HR 96 kHz/5 ms also matched
+  the silence vector but failed on most non-constant blocks. A silence
+  match alone would not have been sufficient.
+- This identifies the observed media codec with strong independent
+  evidence as **LC3plus HR, 48 kHz, 10 ms, 160 kb/s per mono channel,
+  320 kb/s per two-channel receiver**. See [ETSI TS 103 634](https://www.etsi.org/deliver/etsi_ts/103600_103699/103634/01.06.01_60/ts_103634v010601p.pdf).
+  No claim of bit-perfect decoding, native Atmos, exact acoustic latency,
+  firmware-wide codec selection, or live sender interoperability.
+  Codec licensing must be independently assessed before redistribution.
+
+| Capture (sanitized label) | 200-byte blocks accepted | Non-constant accepted |
+| --- | ---: | ---: |
+| Surround / height | 9,486 | 4,939 |
+| Single spare session | 4,114 | 1,086 |
+| Dual session | 25,864 | 0 |
+| Attempted all-channel capture | 15,314 | 0 |
+| Hardware mirror | 65,118 | 16,092 |
+| Total | 119,896 | 22,117 |
+
+The two all-constant captures alone cannot prove audio routing; the varying
+long mirror capture is the stronger evidence. No captured body, device
+identifier or decoded audio is included in this repository.
+
+Next experiment: capture the independently generated isolated-channel WAV
+and 5.1 AC3 control at low volume, annotate source and actual output,
+score per-half changes against each channel time window, and verify
+left/right ordering. Research TCP 25012 message semantics separately.
+Build only an offline synthetic LC3plus HR encoder/decoder roundtrip
+before attempting a live sender. Keep DLNA DMR discovery and per-receiver
+playback as a parallel OpenSurround research track, with independent
+acoustic sync validation.
