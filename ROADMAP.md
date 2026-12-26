@@ -59,9 +59,11 @@
 ## v0.5 — Measured channel transport and interoperability (proposed)
 - [x] Verify hardware port mirroring and simultaneously compare all three receivers on owned hardware.
 - [x] Cross-check two independent 200-byte blocks against synthetic LC3plus HR silence and liblc3 decoder status across five captures (see [transport research](docs/TRANSPORT_RESEARCH.md)).
-- [ ] Add optional offline codec diagnostics, per-half activity/equality and time-window channel analysis; bounded input, no retained or exported media data, no mandatory decoder dependency. Review upload limit independently.
+- [x] Add optional offline codec diagnostics and aggregate per-half activity/equality; bounded local PCAP input, no retained or exported media, no mandatory decoder dependency.
+- [ ] Add time-window channel analysis and review web upload limit independently.
 - [ ] Capture labeled, locally generated eight-channel PCM and 5.1 AC3 tests; verify receiver channel order, source acceptance, and actual acoustic output.
 - [ ] Decode TCP 25012 message structure and service lifecycle independently of the audio codec; preserve existing safety gates.
-- [ ] Evaluate synthetic-only LC3plus HR encoder roundtrip, resource cost and licensing before live sender work.
+- [x] Implement and test synthetic-only LC3plus HR encoder roundtrip (`python -m openwiim_lab.lc3plus`).
+- [ ] Evaluate resource cost on NUC and codec licensing before live sender work.
 - [ ] DLNA/UPnP DMR discovery and advertised protocol/capability comparison (WiiM, legacy Audio Pro and Arylic); independent renderer playback/clock tests in OpenSurround's opt-in transport PoC. No multiroom sync claim without acoustic measurements.
 - [ ] Feed verified control and transport capabilities into OpenSurround's adapter architecture; flexible layouts up to 9.4.6 are a software design target, not a WiiM firmware feature.
