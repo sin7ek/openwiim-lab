@@ -216,6 +216,6 @@ On Debian, install `liblc3-1` (HR API required). No Python dependency or changes
 sudo apt install liblc3-1
 .venv/bin/python -m openwiim_lab.lc3plus
 .venv/bin/python -m openwiim_lab.lc3plus --pcap data/research/wiim-mirror-all.pcap
-````
+```
 
-The first command tests two independent 200-byte, 48 kHz/10 ms mono frames with synthetic tones. The optional local capture mode reads up to 64 MiB/100,000 packets of classic Ethernet PCAP and reports aggregate decode status, half equality and activity without exporting audio or device identifiers. The largest research capture returned 65,118 accepted blocks and zero nonzero decoder statuses. This is strong codec evidence, not proof of actual receiver playback, channel assignment or protocol support. No live sender, decoding service, or firmware modification. Review codec licensing before distribution.
+The offline self-test tests two independent 200-byte, 48 kHz/10 ms mono frames with synthetic tones. The optional local capture mode reads up to 64 MiB/100,000 packets of classic Ethernet PCAP and reports aggregate decode status, half equality and activity without exporting audio or device identifiers. The largest research capture returned 65,118 accepted blocks and zero nonzero decoder statuses. This is strong codec evidence, not proof of actual receiver playback, channel assignment or protocol support. No live sender, decoding service, or firmware modification. Review codec licensing before distribution.
