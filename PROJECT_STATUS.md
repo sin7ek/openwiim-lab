@@ -1,7 +1,7 @@
 # Project status
 
 - Repository: sin7ek/openwiim-lab
-- Version: 0.4.1 preview
+- Version: 0.4.2 preview
 - Port: 23913
 - Target: existing OpenSurround Debian NUC, on main home LAN
 - Stack: Python/FastAPI/httpx, SQLite, static vanilla JS UI
@@ -12,3 +12,5 @@
 - See ROADMAP.md for pending work.
 
 - Firmware explorer and offline PCAP analyzer added. Physical capture confirms identical candidate bodies on surround and height streams; independent height playback remains unverified. No firmware image acquired or packet playback attempted.
+
+- v0.4.2 adds opt-in activation of existing role-13 profiles and waits for pending monitor reads before activation. Automated tests pass; the new wrapper has not yet been tested on physical players.

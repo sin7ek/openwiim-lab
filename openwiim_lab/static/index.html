@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js"></script>
+<script defer src="/static/app.js?v=0.4.2"></script>
 </head>
 <body>
 <div class="shell">
@@ -37,7 +37,7 @@
   <div class="panel">
     <div class="toolbar group-toolbar"><label>Group leader<select class="device-select" id="groupDevice"></select></label><label>Poll interval<select id="groupInterval"><option value="2000">2 seconds</option><option value="3000" selected>3 seconds</option><option value="5000">5 seconds</option><option value="10000">10 seconds</option></select></label><button class="primary" id="groupRefresh">Read topology</button><button id="groupToggle">Start live monitor</button></div>
     <div class="section-title group-options"><label class="check"><input type="checkbox" id="groupSaved" checked>Include saved group profiles</label><span id="groupStatus" class="subtle" role="status" aria-live="polite">Not sampled</span></div>
-    <p>Read-only polling stops when you leave this page or hide the browser tab. It never activates a group.</p>
+    <p>Read-only polling stops when you leave this page or hide the browser tab. It never activates a group. Explicit activation pauses polling, retains the log and waits for any pending read.</p>
   </div>
   <div class="panel">
     <div class="section-title"><h2>Active topology</h2><button id="downloadGroup">Download topology JSON</button></div>

@@ -42,3 +42,6 @@
 - [ ] Measure acoustic delay and independently routed channel playback
 - [ ] Investigate publicly available, authorized firmware images; no firmware modification
 - [ ] Evaluate an isolated OpenSurround sender only after protocol and receiver support are established
+
+- [x] Opt-in saved role-13 profile activation and pending-read-safe UI activation
+- [ ] Hardware-test v0.4.2 activation wrapper in both directions including role 13

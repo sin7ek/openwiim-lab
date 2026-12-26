@@ -195,3 +195,12 @@ candidate data bodies in all 2,371 matched surround/height frames. See
 [transport research](TRANSPORT_RESEARCH.md). Do not advertise independent
 5.1.2 or Atmos decoding on Ultra on this evidence. Role-13 receiver membership
 remains verified.
+
+## v0.4.2 activation wrapper
+
+Existing type-3 profiles containing role 13 may now be activated through the
+lab only with both group control and the separate height-control flag enabled.
+No profile creation, editing or role 11/12 activation is enabled. The current
+profile ID and exact active member roles must match on readback. This is a
+topology experiment, not evidence of independent height playback. The wrapper
+is mock-tested; physical validation of this new UI path is pending.

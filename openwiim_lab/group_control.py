@@ -13,7 +13,7 @@ def uuid_key(value):
     return value.upper() if isinstance(value, str) and value else None
 
 
-def profile_plan(saved_report, group_id, leader, devices):
+def profile_plan(saved_report, group_id, leader, devices, *, allow_height=False):
     saved = as_dict(saved_report)
     profiles = saved.get("grouplist") if saved else None
     if not isinstance(profiles, list):
@@ -38,8 +38,10 @@ def profile_plan(saved_report, group_id, leader, devices):
             raise ValueError("Unsupported, duplicate or leader member UUID.")
         seen.add(key)
         role = integer(member.get("channel"))
-        if kind == 3 and role not in (3, 10):
-            raise ValueError("Only hardware-verified Center and Surround pair roles are enabled.")
+        if kind == 3 and role not in ((3, 10, 13) if allow_height else (3, 10)):
+            if role == 13:
+                raise ValueError("Role 13 requires OPENWIIM_HEIGHT_CONTROL=1.")
+            raise ValueError("Only Center, Surround pair and opt-in Height pair (13) roles are enabled.")
         if kind == 0 and role != -1:
             raise ValueError("Unsupported saved multiroom channel.")
         matches = [d for d in devices if uuid_key(d.get("uuid")) == key]

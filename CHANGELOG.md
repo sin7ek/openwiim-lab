@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 — 2026-12-26
+
+- Fix saved-profile activation during an in-flight topology read: stop monitoring, wait for the pending read, prevent stale rendering and duplicate activation.
+- Add separate `OPENWIIM_HEIGHT_CONTROL=1` opt-in alongside group control for existing type-3 profiles containing role 13. Retain strict identity and topology readback; no new profile writes or other height roles.
+- Clearly mark experimental height activation; independent height audio remains unverified.
+
 ## 0.4.1 — 2026-12-26
 
 - Add read-only Firmware Explorer with redacted JSON downloads and multi-device comparison.

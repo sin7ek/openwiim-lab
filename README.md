@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.1** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.2** is a hardware-testing preview with active topology and live grouping research.
 
 ## Quick start (Debian/Linux)
 
@@ -103,8 +103,26 @@ curl -u lab -X POST http://localhost:23913/api/groups/activate \
 Replace the example IP and ID with the registered leader and saved ID.
 Omit `-u lab` only if no password is configured on localhost. Check
 `verified` in the response: HTTP success alone does not establish activation.
-The wrapper was physically confirmed for Home Theater and multiroom in both directions, and has automated mock tests. Experimental
-height roles remain disabled for writes.
+The wrapper was physically confirmed for Home Theater and multiroom in both directions, and has automated mock tests.
+
+### Experimental saved height pair activation (0.4.2)
+
+To activate an **existing** type-3 profile with role 13, opt in separately:
+
+```bash
+export OPENWIIM_GROUP_CONTROL=1
+export OPENWIIM_HEIGHT_CONTROL=1
+.venv/bin/python -m openwiim_lab
+```
+
+The standard saved-profile button becomes available for role 13, with an explicit
+experimental confirmation. Role 13 membership was hardware-verified via the
+manual activation API; independent height audio was not verified. Roles 11/12
+and other unverified roles remain blocked. No profile creation or editing is
+enabled by this switch. Both options are off by default. When an activation is
+confirmed during monitoring, polling stops, the log is retained, and any pending
+read finishes before the single activation request; restart monitoring manually
+if needed. The wrapper verifies the active profile and exact member roles.
 
 ## 5.1.2 research (read-only)
 

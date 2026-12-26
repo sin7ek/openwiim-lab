@@ -61,6 +61,7 @@ def create_app(db_path=None):
     password = os.environ.get("OPENWIIM_PASSWORD", "")
     experimental = os.environ.get("OPENWIIM_EXPERIMENTAL") == "1"
     group_control = os.environ.get("OPENWIIM_GROUP_CONTROL") == "1"
+    height_control = group_control and os.environ.get("OPENWIIM_HEIGHT_CONTROL") == "1"
     app = FastAPI(title="OpenWiiM Lab", version=__version__, docs_url=None, redoc_url=None)
     lock = asyncio.Lock()
 
@@ -122,7 +123,7 @@ def create_app(db_path=None):
 
     @app.get("/api/info")
     def info():
-        return {"version": __version__, "experimental": experimental, "group_control": group_control, "catalog": entries()}
+        return {"version": __version__, "experimental": experimental, "group_control": group_control, "height_control": height_control, "catalog": entries()}
 
     @app.get("/api/devices")
     def devices():
@@ -179,7 +180,7 @@ def create_app(db_path=None):
             if not status or integer(status.get("group")) != 0 or before["topology"]["mode"] not in ("ungrouped", "multiroom", "home_theater"):
                 raise HTTPException(409, "Selected device is not a confirmed group leader.")
             try:
-                plan = profile_plan(before["raw"][SAVED_COMMAND], req.group_id, d, store.devices())
+                plan = profile_plan(before["raw"][SAVED_COMMAND], req.group_id, d, store.devices(), allow_height=height_control)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             if verified(plan, before):

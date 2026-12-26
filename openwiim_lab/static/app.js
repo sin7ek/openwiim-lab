@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],firmware:["Firmware explorer","Compare reported firmware images and OTA metadata."],transport:["Transport analyzer","Inspect and compare captured Linkplay UDP streams without replay."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
-let devices=[],catalog=[],experimental=false,groupControl=false,busy=false;
+let devices=[],catalog=[],experimental=false,groupControl=false,heightControl=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
 const downloads={scan:null,console:null,upnp:null,diff:null,observations:null,activation:null,research:null,height:null};
@@ -95,11 +95,11 @@ function snapshotDownload(id){if(!$(id).value)throw Error("Select a saved snapsh
 downloadButton("downloadBefore","snapshot-before",()=>snapshotDownload("before"));
 downloadButton("downloadAfter","snapshot-after",()=>snapshotDownload("after"));
 // Group monitor: a single client-side poll loop, never a background service.
-const groupMonitor={live:false,timer:null,inFlight:false,generation:0,last:null,signature:null,events:[],samples:0,dropped:0};
+const groupMonitor={live:false,timer:null,inFlight:false,pending:null,activating:false,generation:0,last:null,signature:null,events:[],samples:0,dropped:0};
 const groupNames={ungrouped:"Ungrouped",multiroom:"Multiroom",home_theater:"Home Theater",follower:"Follower",unknown:"Unknown"};
 function groupMode(m){return groupNames[m]||"Unknown"}
 function groupStatus(message,error=false){$("groupStatus").textContent=message;$("groupStatus").classList.toggle("group-live",groupMonitor.live&&!error)}
-function groupControls(){ $("groupToggle").textContent=groupMonitor.live?"Stop live monitor":"Start live monitor"; $("groupDevice").disabled=groupMonitor.live; $("groupInterval").disabled=groupMonitor.live; $("groupSaved").disabled=groupMonitor.live; }
+function groupControls(){ $("groupToggle").textContent=groupMonitor.live?"Stop live monitor":"Start live monitor"; $("groupDevice").disabled=groupMonitor.live||groupMonitor.activating; $("groupInterval").disabled=groupMonitor.live||groupMonitor.activating; $("groupSaved").disabled=groupMonitor.live||groupMonitor.activating; }
 function stopGroupMonitor(){if(!groupMonitor.live)return;groupMonitor.live=false;groupMonitor.generation++;clearTimeout(groupMonitor.timer);groupMonitor.timer=null;groupControls();groupStatus("Monitoring stopped. Log retained.")}
 function renderGroup(sample){
  const t=sample.topology,root=$("groupTopology");root.replaceChildren();
@@ -113,20 +113,30 @@ function renderGroup(sample){
  const profiles=sample.saved.profiles,profileRoot=$("groupProfiles");profileRoot.replaceChildren();$("profileStatus").textContent=sample.saved.outcome;
  if(profiles===null)profileRoot.append(el("p","No readable saved-profile list returned."));
  else if(!profiles.length)profileRoot.append(el("p","No saved profiles reported."));
- else for(let p of profiles){if(!p||typeof p!=="object")continue;let row=el("div",undefined,"profile"),left=el("div");left.append(el("strong",p.group_name||"Unnamed profile"),el("p","group_type: "+(p.group_type??"—")+" · members: "+(Array.isArray(p.slavelist)?p.slavelist.length:"—")));let current=sample.saved.current_group_id!=null&&sample.saved.current_group_id!==""&&p.group_id===sample.saved.current_group_id;const roles={3:"Center",10:"Surround pair",11:"Height left (APK)",12:"Height right (APK)",13:"Height pair (APK)"};
+ else for(let p of profiles){if(!p||typeof p!=="object")continue;let row=el("div",undefined,"profile"),left=el("div");left.append(el("strong",p.group_name||"Unnamed profile"),el("p","group_type: "+(p.group_type??"—")+" · members: "+(Array.isArray(p.slavelist)?p.slavelist.length:"—")));let current=sample.saved.current_group_id!=null&&sample.saved.current_group_id!==""&&p.group_id===sample.saved.current_group_id;const roles={3:"Center",10:"Surround pair",11:"Height left (APK)",12:"Height right (APK)",13:"Height pair (topology verified)"};
  if(Number(p.group_type)===3&&Array.isArray(p.slavelist))left.append(el("small",p.slavelist.map(m=>(m.name||m.uuid||"Unknown")+": "+(roles[m.channel]||"Role "+m.channel)).join(" · ")));
  let actions=el("div",undefined,"inline wrap-actions");actions.append(el("span",current?"Reported current":"Saved","tag "+(current?"json":"")));
- if(groupControl&&!current&&["ungrouped","multiroom","home_theater"].includes(t.mode)&&p.group_id&&[0,3].includes(Number(p.group_type))&&Array.isArray(p.slavelist)&&p.slavelist.length&&p.slavelist.every(m=>m&& (Number(p.group_type)===3?[3,10].includes(Number(m.channel)):Number(m.channel)===-1))){
+ const hasHeight=Number(p.group_type)===3&&Array.isArray(p.slavelist)&&p.slavelist.some(m=>m&&Number(m.channel)===13);
+ if(hasHeight)actions.append(el("small",heightControl?"Experimental role 13":"Role 13 requires height opt-in","subtle"));
+ if(groupControl&&!current&&["ungrouped","multiroom","home_theater"].includes(t.mode)&&p.group_id&&[0,3].includes(Number(p.group_type))&&Array.isArray(p.slavelist)&&p.slavelist.length&&p.slavelist.every(m=>m&& (Number(p.group_type)===3?(heightControl?[3,10,13]:[3,10]).includes(Number(m.channel)):Number(m.channel)===-1))){
   let b=el("button","Activate");b.onclick=()=>activateProfile(sample,p);actions.append(b);
  }
  row.append(left,actions);profileRoot.append(row)}
  $("groupRaw").textContent=pretty(sample.raw);
 }
-function activateProfile(sample,profile){
- if(busy||groupMonitor.inFlight||$("groupDevice").value!==sample.device.ip)return;
- if(!confirm("Activate "+(profile.group_name||profile.group_id)+" on "+sample.device.name+"? Playback or group membership may change."))return;
+async function activateProfile(sample,profile){
+ if(busy||groupMonitor.activating){groupStatus("Another operation is in progress. Try again when ready.",true);return;}
+ if($("groupDevice").value!==sample.device.ip){groupStatus("Selected player changed. Read topology again.",true);return;}
+ const experimentalHeight=Number(profile.group_type)===3&&profile.slavelist.some(m=>Number(m.channel)===13);
+ if(!confirm("Activate "+(profile.group_name||profile.group_id)+" on "+sample.device.name+"? Playback or group membership may change."+(experimentalHeight?" Experimental height role 13: topology verified, independent height audio not verified.":"")))return;
+ groupMonitor.activating=true;
  stopGroupMonitor();
- return run("Activating saved profile…",async()=>{
+ // Invalidate an outstanding manual or live sample before it can repaint the old topology.
+ groupMonitor.generation++;
+ groupControls();
+ try{await run("Activating saved profile…",async()=>{
+   if(groupMonitor.pending){groupStatus("Waiting for the current topology read…");try{await groupMonitor.pending;}catch(_){/* activation revalidates the devices */}}
+   groupStatus("Activating saved profile…");
    let result=await api("groups/activate",{ip:sample.device.ip,group_id:profile.group_id,confirm:true});
    downloads.activation=result;
    $("activationOutput").textContent=pretty(result);
@@ -136,7 +146,7 @@ function activateProfile(sample,profile){
     groupStatus(result.verified?"Activation verified by readback.":"Activation not verified; inspect raw responses.",!result.verified);
    }
    if(!result.verified)throw Error("Activation not verified. No automatic retry was sent.");
- });
+ });}finally{groupMonitor.activating=false;groupControls();}
 }
 function appendGroupEvent(event){groupMonitor.events.push(event);if(groupMonitor.events.length>200){groupMonitor.events.shift();groupMonitor.dropped++}renderGroupEvents()}
 function renderGroupEvents(){const m=groupMonitor;$("groupEventCount").textContent=m.events.length+" events · "+m.samples+" samples"+(m.dropped?" · "+m.dropped+" older dropped":"");$("groupEvents").replaceChildren(...[...m.events].reverse().map(e=>{let tr=el("tr"),td=el("td"),b=el("button",e.kind,"table-btn");b.onclick=()=>{$("groupEventRaw").textContent=pretty(e)};td.append(b);tr.append(el("td",new Date(e.captured).toLocaleTimeString(),"code"),td,el("td",e.note||groupMode(e.sample?.topology.mode)),el("td",e.sample?.topology.member_count??"—"));return tr}))}
@@ -146,14 +156,15 @@ async function sampleGroup(loop){
  let ip=$("groupDevice").value;if(!ip){stopGroupMonitor();groupStatus("Register or select a player first.",true);return}
  let generation=groupMonitor.generation;groupMonitor.inFlight=true;groupStatus("Reading "+ip+"…");
  try{
-   const sample=await api("groups",{ip,include_saved:$("groupSaved").checked});
+   groupMonitor.pending=api("groups",{ip,include_saved:$("groupSaved").checked});
+   const sample=await groupMonitor.pending;
    if(generation!==groupMonitor.generation)return;
    groupMonitor.samples++;groupMonitor.last=sample;renderGroup(sample);
    const sig=JSON.stringify(sample.signature),previous=groupMonitor.signature;
    if(previous!==sig){appendGroupEvent({kind:previous===null?"Baseline":"Change",captured:sample.captured,sample});groupMonitor.signature=sig}else renderGroupEvents();
    groupStatus((groupMonitor.live?"Live · ":"Read at ")+new Date(sample.captured).toLocaleTimeString());
  }catch(e){if(generation===groupMonitor.generation){groupStatus(e.message,true);let prev=groupMonitor.events.at(-1);if(prev?.kind!=="Error"||prev.note!==e.message)appendGroupEvent({kind:"Error",captured:new Date().toISOString(),note:e.message,ip});groupMonitor.signature=null}}
- finally{groupMonitor.inFlight=false;if(groupMonitor.live)scheduleGroup()}
+ finally{groupMonitor.inFlight=false;groupMonitor.pending=null;if(groupMonitor.live)scheduleGroup()}
 }
 function groupSelectionChanged(){groupMonitor.generation++;groupMonitor.signature=null;groupMonitor.last=null;$("groupTopology").replaceChildren(el("div","Read the selected player to inspect its current state.","empty"));$("groupWarnings").replaceChildren();$("groupProfiles").replaceChildren(el("p","Not sampled."));$("profileStatus").textContent="";$("groupRaw").textContent="No response yet.";groupStatus("Not sampled")}
 $("groupDevice").onchange=groupSelectionChanged;
@@ -168,4 +179,4 @@ downloadButton("downloadGroup","topology",()=>groupMonitor.last);
 downloadButton("downloadMonitor","group-monitor",()=>({events:groupMonitor.events,samples:groupMonitor.samples,dropped:groupMonitor.dropped,latest:groupMonitor.last}));
 
 $("export").onclick=e=>{if(!confirm("Export contains raw responses, device addresses and potentially private data. Download locally?"))e.preventDefault()};
-run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;$("controlNotice").textContent=groupControl?"Group Control enabled. Activate only existing verified profile types.":"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});
+run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;heightControl=groupControl&&!!info.height_control;$("controlNotice").textContent=groupControl?(heightControl?"Group Control enabled. Experimental saved height pair (13) activation enabled; independent height audio not verified.":"Group Control enabled. Activate existing verified profiles. For role 13, set OPENWIIM_HEIGHT_CONTROL=1."):"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});
