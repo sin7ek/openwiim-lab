@@ -145,3 +145,10 @@ reasonable receiver candidate for a future isolated test.
 Additional app-traced getter: GetSyncPlayExtraDelay (0x2086a0). This is a
 candidate for reading the reported synchronization delay; verify the
 returned schema and units separately. No setter used.
+
+Follow-up physical GET, same Ultra/Pro setup: SyncPlayExtraDelay returned
+32.188 (Ultra), 8.000 (center Pro), 5.000 (surround Pro). The app passes
+this numeric field to the sync-audio settings display with the `ms` unit
+(classes3.dex 0x2a2860 → 0x4bfa84 → 0x2a2950). These are reported extra
+synchronization delay settings, not measured acoustic timing differences.
+`SetSyncPlayExtraDelay:` exists in the APK (0x2089e4); no write tested.
