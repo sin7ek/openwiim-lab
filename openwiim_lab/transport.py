@@ -14,13 +14,13 @@ PORT = 26002
 MAX_STREAMS = 16
 
 
-def packets(blob):
+def packets(blob, *, max_capture=MAX_CAPTURE):
     formats = {b"\xd4\xc3\xb2\xa1": ("<", 1_000_000),
                b"\xa1\xb2\xc3\xd4": (">", 1_000_000),
                b"\x4d\x3c\xb2\xa1": ("<", 1_000_000_000),
                b"\xa1\xb2\x3c\x4d": (">", 1_000_000_000)}
-    if len(blob) > MAX_CAPTURE or len(blob) < 24 or blob[:4] not in formats:
-        raise ValueError("Expected classic PCAP (max 16 MiB); convert PCAPNG with editcap -F pcap.")
+    if len(blob) > max_capture or len(blob) < 24 or blob[:4] not in formats:
+        raise ValueError(f"Expected classic PCAP (max {max_capture // (1024*1024)} MiB); convert PCAPNG with editcap -F pcap.")
     order, unit = formats[blob[:4]]
     major, minor, _, _, snap, link = struct.unpack_from(order + "HHIIII", blob, 4)
     if (major, minor) != (2, 4) or link != 1 or not snap:
