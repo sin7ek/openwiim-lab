@@ -2,14 +2,16 @@ import os
 import tempfile
 import unittest
 from copy import deepcopy
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
+from pathlib import Path
+import json
 
 from fastapi.testclient import TestClient
 
 from openwiim_lab import network
 from openwiim_lab.app import create_app
 from openwiim_lab.groups import SAVED_COMMAND, STATUS_COMMAND, role
-from openwiim_lab.research import PROBES, app_model_hint, preview_height_pair, summarize
+from openwiim_lab.research import PROBES, app_model_hint, preview_height_pair, summarize, plan_height_create, verify_height_create
 from test_groups import LEADER, CENTER, SURROUND, report
 
 SPARE = {"ip": "192.168.10.13", "name": "Spare", "uuid": "spare", "scheme": "https"}
@@ -78,3 +80,75 @@ class ResearchTests(unittest.TestCase):
                 r=client.post("/api/research/height-preview",json=req)
                 self.assertEqual(r.status_code,409)
                 self.assertEqual(calls,[SAVED_COMMAND])
+
+    def test_create_plan_and_verification(self):
+        preview=preview_height_pair(LEADER,report(SAVED),"theater",SPARE,DEVICES)
+        args=(LEADER,report(SAVED),"theater",SPARE,DEVICES)
+        payload,proposal=plan_height_create(*args,preview["revision"],"Height test")
+        self.assertEqual(payload["grouplist"][:-1],SAVED["grouplist"])
+        self.assertEqual(payload["current_group_id"],SAVED["current_group_id"])
+        self.assertEqual(proposal["slavelist"][-1]["channel"],13)
+        self.assertNotIn("ipv4",proposal["slavelist"][-1])
+        self.assertTrue(verify_height_create(SAVED,payload,proposal))
+        changed=deepcopy(payload)
+        changed["grouplist"][0]["group_name"]="lost"
+        self.assertFalse(verify_height_create(SAVED,changed,proposal))
+        changed=deepcopy(payload)
+        changed["current_group_id"]=proposal["group_id"]
+        self.assertFalse(verify_height_create(SAVED,changed,proposal))
+        with self.assertRaises(ValueError):
+            plan_height_create(*args,"0"*64,"Height test")
+        with self.assertRaises(ValueError):
+            plan_height_create(*args,preview["revision"],"theater")
+
+    def exercise_create(self, enabled=True, confirm=True, stale=False, corrupt=False, backup_fail=False):
+        actual=deepcopy(SAVED)
+        devices={d["ip"]:d for d in DEVICES}
+        writes=[]
+        async def identify(ip):
+            return devices[ip].copy()
+        async def command(ip, scheme, name):
+            self.assertEqual(ip,LEADER["ip"])
+            if name==STATUS_COMMAND:return report({"group":"0"})
+            self.assertEqual(name,SAVED_COMMAND)
+            return report(deepcopy(actual))
+        async def save(ip, scheme, payload):
+            self.assertEqual(ip,LEADER["ip"])
+            files=list((Path(tmp)/"profile-backups").glob("*.json"))
+            self.assertEqual(len(files),1)
+            self.assertEqual(json.loads(files[0].read_text())["original_saved_response"],SAVED)
+            writes.append(payload)
+            actual.clear()
+            actual.update(deepcopy(payload))
+            if corrupt:actual["grouplist"].pop(0)
+            return report("OK","acknowledged")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{
+            "OPENWIIM_GROUP_CONTROL":"1","OPENWIIM_HEIGHT_CONTROL":"1",
+            "OPENWIIM_PROFILE_WRITE":"1" if enabled else "0","OPENWIIM_PASSWORD":""}), \
+            patch.object(network,"identify",side_effect=identify),patch.object(network,"command",side_effect=command), \
+            patch.object(network,"save_profile_list",side_effect=save),patch("openwiim_lab.app.asyncio.sleep",new=AsyncMock()):
+            with TestClient(create_app(tmp+"/test.sqlite3"),base_url="http://localhost") as client:
+                for d in DEVICES:
+                    self.assertEqual(client.post("/api/devices",json={"ip":d["ip"]}).status_code,200)
+                req={"ip":LEADER["ip"],"height_ip":SPARE["ip"],"group_id":"theater"}
+                preview=client.post("/api/research/height-preview",json=req).json()
+                if stale:actual["current_group_id"]="other"
+                if backup_fail:Path(tmp,"profile-backups").touch()
+                r=client.post("/api/research/height-create",json={**req,"name":"Height test","revision":preview["revision"],"confirm":confirm})
+                return r,writes
+
+    def test_create_endpoint(self):
+        r,writes=self.exercise_create()
+        self.assertEqual(r.status_code,200)
+        self.assertTrue(r.json()["verified"])
+        self.assertFalse(r.json()["activation_sent"])
+        self.assertEqual(len(writes),1)
+        r,writes=self.exercise_create(corrupt=True)
+        self.assertFalse(r.json()["verified"])
+        self.assertEqual(len(writes),1)
+
+    def test_create_refuses_without_write(self):
+        for kwargs,code in [({"enabled":False},403),({"confirm":False},403),({"stale":True},409),({"backup_fail":True},500)]:
+            r,writes=self.exercise_create(**kwargs)
+            self.assertEqual(r.status_code,code)
+            self.assertEqual(writes,[])

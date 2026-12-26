@@ -45,3 +45,7 @@
 
 - [x] Opt-in saved role-13 profile activation and pending-read-safe UI activation
 - [ ] Hardware-test v0.4.2 activation wrapper in both directions including role 13
+
+- [x] Opt-in append-only height profile creation, local backup and readback verification
+- [ ] Hardware-test creation wrapper and profile preservation
+- [ ] Investigate legacy device discovery/identity responses before permitting controls

@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.2** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.3** is a hardware-testing preview with active topology and live grouping research.
 
 ## Quick start (Debian/Linux)
 
@@ -124,7 +124,7 @@ confirmed during monitoring, polling stops, the log is retained, and any pending
 read finishes before the single activation request; restart monitoring manually
 if needed. The wrapper verifies the active profile and exact member roles.
 
-## 5.1.2 research (read-only)
+## 5.1.2 research (read-only by default)
 
 Open **5.1.2 research**, select a registered device, and choose
 **Read capabilities**. Download the JSON before switching devices.
@@ -136,8 +136,31 @@ of other models remains unknown.
 For an offline configuration experiment, select a saved Home Theater
 profile and a different registered device, then choose **Build dry run**.
 This produces a proposed copy with height pair role 13 and the untouched
-original profile-list response for private download. It never writes,
-saves or activates a profile. No automatic restore is implemented.
+original profile-list response for private download. A dry run never writes,
+saves or activates a profile.
+
+### Create an additional height profile (0.4.3, experimental)
+
+Enable all three switches to show the separate save action:
+
+```bash
+export OPENWIIM_GROUP_CONTROL=1
+export OPENWIIM_HEIGHT_CONTROL=1
+export OPENWIIM_PROFILE_WRITE=1
+.venv/bin/python -m openwiim_lab
+```
+
+Select the original two-follower Home Theater profile, choose a registered
+height receiver, build a fresh dry run, enter a unique name and explicitly
+confirm **Create height profile**. A new profile ID is generated at save time.
+A private backup is written beside the database in `profile-backups/` before
+the single raw POST. The existing list and identities are checked again; the
+result checks exact preservation of previous entries and the current profile.
+Download the save result JSON. The new profile is never automatically activated;
+use Group explorer separately. No overwrite, delete, auto-restore or write retry.
+Firmware does not provide an atomic compare-and-swap; avoid editing groups in
+WiiM Home during the operation. If readback is unverified, stop and inspect.
+This wrapper is mock-tested, not yet tested on physical hardware.
 
 See [Extended channel research](docs/EXTENDED_CHANNELS.md) for product
 gates, POST save transport, height role IDs and next experiments.

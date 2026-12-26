@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],firmware:["Firmware explorer","Compare reported firmware images and OTA metadata."],transport:["Transport analyzer","Inspect and compare captured Linkplay UDP streams without replay."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
-let devices=[],catalog=[],experimental=false,groupControl=false,heightControl=false,busy=false;
+let devices=[],catalog=[],experimental=false,groupControl=false,heightControl=false,profileWrite=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
 const downloads={scan:null,console:null,upnp:null,diff:null,observations:null,activation:null,research:null,height:null};
@@ -46,9 +46,22 @@ $("heightPreview").onclick=()=>run("Building offline profile preview…",async()
  const result=await api("research/height-preview",{ip,height_ip,group_id});
  if($("researchDevice").value!==ip||$("heightDevice").value!==height_ip||$("researchProfile").value!==group_id)return;
  downloads.height=result;
+ $("heightProfileName").value=("OpenWiiM 5.1.2 - "+(result.height_candidate?.name||devices.find(d=>d.ip===height_ip)?.name||"Height")).slice(0,64);
  $("heightSummary").textContent="Dry run only · "+result.proposed_profile.slavelist.length+" proposed followers · zero writes sent.";
  $("heightRaw").textContent=pretty(result);
 });
+$("heightCreate").onclick=()=>run("Creating saved height profile…",async()=>{
+ if(!profileWrite)throw Error("Enable profile-write control first.");
+ const preview=downloads.height,ip=choose("researchDevice"),height_ip=choose("heightDevice"),group_id=$("researchProfile").value,name=$("heightProfileName").value.trim();
+ if(!preview?.revision||!name)throw Error("Build a fresh dry run and enter a profile name.");
+ if(!confirm("Append '"+name+"' to the saved profiles on the selected leader? The full list will be backed up and saved once. Playback and group membership should remain unchanged; the profile will not be activated."))return;
+ const result=await api("research/height-create",{ip,height_ip,group_id,name,revision:preview.revision,confirm:true});
+ downloads.heightCreate=result;downloads.height=null;
+ $("heightCreateRaw").textContent=pretty(result);
+ $("heightCreateSummary").textContent=result.verified?"Profile saved and verified. Existing profiles preserved. Open Group explorer to activate it.":"Save not verified. Do not retry; inspect readback and backup.";
+ if(!result.verified)throw Error("Profile save not verified. No automatic retry or restore was sent.");
+});
+downloadButton("downloadHeightCreate","height-create",()=>downloads.heightCreate);
 downloadButton("downloadResearch","height-research",()=>downloads.research);
 downloadButton("downloadHeight","height-preview",()=>downloads.height);
 function resultRows(results=[]){let by=new Map(results.map(r=>[r.command,r]));$("scanRows").replaceChildren(...catalog.map(c=>{let r=by.get(c.command),tr=el("tr"),cmd=el("td"),button=el("button",c.command,"table-btn");button.onclick=()=>{$("scanOutput").textContent=pretty(r||c)};cmd.append(button);let tag=el("span",r?r.outcome:"Not tested","tag "+(r?.outcome||"")),td=el("td");td.append(tag);tr.append(cmd,el("td",c.category),el("td",c.description),td,el("td",r?r.elapsed_ms+" ms":"—"));return tr}))}
@@ -179,4 +192,4 @@ downloadButton("downloadGroup","topology",()=>groupMonitor.last);
 downloadButton("downloadMonitor","group-monitor",()=>({events:groupMonitor.events,samples:groupMonitor.samples,dropped:groupMonitor.dropped,latest:groupMonitor.last}));
 
 $("export").onclick=e=>{if(!confirm("Export contains raw responses, device addresses and potentially private data. Download locally?"))e.preventDefault()};
-run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;heightControl=groupControl&&!!info.height_control;$("controlNotice").textContent=groupControl?(heightControl?"Group Control enabled. Experimental saved height pair (13) activation enabled; independent height audio not verified.":"Group Control enabled. Activate existing verified profiles. For role 13, set OPENWIIM_HEIGHT_CONTROL=1."):"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});
+run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;heightControl=groupControl&&!!info.height_control;profileWrite=heightControl&&!!info.profile_write;$("heightCreatePanel").hidden=!profileWrite;$("heightWriteNotice").hidden=profileWrite;$("controlNotice").textContent=groupControl?(heightControl?"Group Control enabled. Experimental saved height pair (13) activation enabled; independent height audio not verified.":"Group Control enabled. Activate existing verified profiles. For role 13, set OPENWIIM_HEIGHT_CONTROL=1."):"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});

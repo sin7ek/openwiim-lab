@@ -204,3 +204,13 @@ No profile creation, editing or role 11/12 activation is enabled. The current
 profile ID and exact active member roles must match on readback. This is a
 topology experiment, not evidence of independent height playback. The wrapper
 is mock-tested; physical validation of this new UI path is pending.
+
+## v0.4.3 profile creation wrapper
+
+With the separate profile-write opt-in, an existing two-follower Home Theater
+profile can be cloned with a registered role-13 receiver. A fresh dry run,
+unique name, identity checks, pre-write backup, single fixed raw POST and
+readback verification are required. The original list and current group ID
+are preserved in the payload. This is not a firmware-atomic operation; no
+automatic activation, restore, deletion or write retry is performed. New
+wrapper hardware validation is pending.

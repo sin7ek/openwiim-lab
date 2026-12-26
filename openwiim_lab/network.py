@@ -88,6 +88,33 @@ async def command(ip, scheme, name):
     return report
 
 
+async def save_profile_list(ip, scheme, payload):
+    """Fixed raw POST for an explicit full-list append; no retries or redirects."""
+    ip = local_ip(ip)
+    if scheme not in ("http", "https"):
+        raise ValueError("Invalid protocol.")
+    prefix = "command=multiroom:savenamegrouplist:"
+    body = (prefix + json.dumps(payload, separators=(",", ":"), ensure_ascii=True)).encode()
+    if len(body) > MAX_BODY:
+        raise ValueError("Profile save exceeds 1 MiB.")
+    result = {"command": "multiroom:savenamegrouplist:", "http_status": None, "data": None}
+    try:
+        async with httpx.AsyncClient(verify=False, follow_redirects=False, trust_env=False,
+                                     timeout=httpx.Timeout(5.0)) as client:
+            async with asyncio.timeout(8):
+                async with client.stream("POST", f"{scheme}://{ip}/httpapi.asp", content=body) as response:
+                    raw = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=16384):
+                        raw.extend(chunk)
+                        if len(raw) > MAX_BODY:
+                            raise ValueError("Response exceeds 1 MiB.")
+                    outcome, data = classify(response.status_code, raw.decode("utf-8", errors="replace"))
+                    result.update(http_status=response.status_code, outcome=outcome, data=data)
+    except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+        result.update(outcome="transport_error", data=str(exc) or type(exc).__name__)
+    return result
+
+
 async def identify(ip):
     for scheme in ("https", "http"):
         r = await command(ip, scheme, "getStatusEx")

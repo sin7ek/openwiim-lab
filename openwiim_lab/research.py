@@ -1,5 +1,9 @@
-"""Read-only extended channel research, separate from the control allowlist."""
+"""Extended-channel preview and opt-in append planning/verification."""
 from copy import deepcopy
+import hashlib
+import json
+import os
+import time
 from uuid import uuid4
 
 from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, as_dict, integer
@@ -77,6 +81,83 @@ def preview_height_pair(leader, saved_report, group_id, candidate, devices):
     return {"status": "dry_run_only", "writes_sent": 0, "apk_version": APK_VERSION,
             "leader": leader, "height_candidate": candidate,
             "original_saved_response": deepcopy(saved), "proposed_profile": proposal,
+            "revision": profile_revision(saved, leader, group_id, candidate),
             "warnings": ["No profile was created or activated. This is not a POST payload.",
-                         "Height role 13 is APK evidence only; firmware and native height audio are unverified.",
+                         "Height role 13 membership was hardware-verified; independent height audio is unverified.",
                          "The backup is a research record, not a validated restore procedure."]}
+
+def profile_revision(saved, leader, base_id, candidate):
+    value = [saved, leader["ip"], leader["uuid"], base_id, candidate["ip"], candidate["uuid"]]
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def profile_index(saved):
+    if not isinstance(saved, dict) or not isinstance(saved.get("grouplist"), list):
+        raise ValueError("Saved profile list unavailable.")
+    items = saved["grouplist"]
+    if len(items) > 64 or any(not isinstance(p, dict) or not isinstance(p.get("group_id"), str)
+                              or not p["group_id"] for p in items):
+        raise ValueError("Malformed or oversized profile list.")
+    indexed = {p["group_id"]: p for p in items}
+    if len(indexed) != len(items) or "current_group_id" not in saved or not isinstance(saved["current_group_id"], str):
+        raise ValueError("Ambiguous profiles or missing current group ID.")
+    return indexed
+
+
+def plan_height_create(leader, saved_report, base_id, candidate, devices, revision, name):
+    preview = preview_height_pair(leader, saved_report, base_id, candidate, devices)
+    saved = preview["original_saved_response"]
+    originals = profile_index(saved)
+    if revision != preview["revision"]:
+        raise ValueError("The saved profile list or selection changed. Build a fresh dry run.")
+    name = name.strip()
+    if not name or len(name) > 64 or not name.isprintable():
+        raise ValueError("Enter a printable profile name of 1–64 characters.")
+    if any(str(p.get("group_name", "")).casefold() == name.casefold() for p in originals.values()):
+        raise ValueError("That profile name already exists; choose a different name.")
+    if len(originals) >= 64:
+        raise ValueError("Too many existing profiles.")
+    proposal = preview["proposed_profile"]
+    proposal["group_name"] = name
+    proposal["update_time"] = str(int(time.time()))
+    # The physical saved list stores members by UUID/role, without a transient IP.
+    for member in proposal["slavelist"]:
+        member.pop("ipv4", None)
+    if proposal["group_id"] in originals:
+        raise ValueError("Generated profile ID conflicts with an existing profile.")
+    payload = deepcopy(saved)
+    payload["grouplist"].append(proposal)
+    return payload, proposal
+
+
+def verify_height_create(before, after, proposal):
+    """Exact preservation of existing entries and current profile; no auto-restore."""
+    try:
+        old, new = profile_index(before), profile_index(after)
+        ident = proposal["group_id"]
+        saved = new.get(ident)
+        if set(new) != set(old) | {ident} or any(new[k] != v for k, v in old.items()):
+            return False
+        if before["current_group_id"] != after["current_group_id"] or not saved:
+            return False
+        # Ignore optional receiver IP and member order in the newly added profile only.
+        def members(p):
+            return sorted(({k:v for k,v in m.items() if k != "ipv4"} for m in p["slavelist"]),
+                          key=lambda m: m["uuid"])
+        return (all(saved.get(k) == proposal[k] for k in ("group_id","group_name","group_type","channel"))
+                and members(saved) == members(proposal))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def backup_profiles(directory, saved, leader, proposal):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    name = "height-create-" + str(uuid4()) + ".json"
+    path = directory / name
+    record = {"leader":leader, "original_saved_response":saved, "proposed_profile":proposal}
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
+        json.dump(record, f, indent=2)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    return name

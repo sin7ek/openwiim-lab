@@ -16,7 +16,8 @@ from .catalog import COMMANDS, entries
 from .store import Store, state_diff, now
 from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as_dict, integer
 from .group_control import profile_plan, activation_command, verified, uuid_key
-from .research import PROBES, summarize, preview_height_pair
+from .research import (PROBES, summarize, preview_height_pair, plan_height_create,
+                       verify_height_create, backup_profiles)
 from . import firmware, transport
 
 STATIC = Path(__file__).parent / "static"
@@ -38,6 +39,12 @@ class ActivateRequest(Target):
 class HeightPreviewRequest(Target):
     group_id: str = Field(min_length=1, max_length=128)
     height_ip: str
+
+
+class HeightCreateRequest(HeightPreviewRequest):
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    name: str = Field(min_length=1, max_length=64)
+    confirm: bool = False
 
 
 class Console(Target):
@@ -62,6 +69,7 @@ def create_app(db_path=None):
     experimental = os.environ.get("OPENWIIM_EXPERIMENTAL") == "1"
     group_control = os.environ.get("OPENWIIM_GROUP_CONTROL") == "1"
     height_control = group_control and os.environ.get("OPENWIIM_HEIGHT_CONTROL") == "1"
+    profile_write = height_control and os.environ.get("OPENWIIM_PROFILE_WRITE") == "1"
     app = FastAPI(title="OpenWiiM Lab", version=__version__, docs_url=None, redoc_url=None)
     lock = asyncio.Lock()
 
@@ -123,7 +131,7 @@ def create_app(db_path=None):
 
     @app.get("/api/info")
     def info():
-        return {"version": __version__, "experimental": experimental, "group_control": group_control, "height_control": height_control, "catalog": entries()}
+        return {"version": __version__, "experimental": experimental, "group_control": group_control, "height_control": height_control, "profile_write": profile_write, "catalog": entries()}
 
     @app.get("/api/devices")
     def devices():
@@ -234,6 +242,52 @@ def create_app(db_path=None):
                 raise HTTPException(409, str(exc)) from exc
             result["captured"] = now()
             return result
+
+    @app.post("/api/research/height-create")
+    async def research_height_create(req: HeightCreateRequest):
+        if not profile_write or not req.confirm:
+            raise HTTPException(403, "Enable group, height and profile-write control and explicitly confirm.")
+        async with lock:
+            leader = await research_identity(req.ip)
+            candidate = await research_identity(req.height_ip)
+            status = as_dict(await network.command(leader["ip"], leader["scheme"], STATUS_COMMAND))
+            if not status or integer(status.get("group")) != 0:
+                raise HTTPException(409, "Selected device is not a confirmed group leader.")
+            saved = await network.command(leader["ip"], leader["scheme"], SAVED_COMMAND)
+            try:
+                payload, proposal = plan_height_create(leader, saved, req.group_id, candidate,
+                                                       store.devices(), req.revision, req.name)
+                # Revalidate existing center/surround identities before saving.
+                plan = profile_plan(saved, req.group_id, leader, store.devices())
+                for member in plan["slavelist"]:
+                    fresh = await research_identity(member["ipv4"])
+                    if uuid_key(fresh.get("uuid")) != uuid_key(member["uuid"]):
+                        raise ValueError("Saved member identity changed.")
+                # Catch edits made while checking devices; the firmware offers no atomic CAS.
+                latest = await network.command(leader["ip"], leader["scheme"], SAVED_COMMAND)
+                if as_dict(latest) != as_dict(saved):
+                    raise ValueError("Saved profiles changed. Build a fresh dry run.")
+                backup = backup_profiles(store.path.parent / "profile-backups", as_dict(saved), leader, proposal)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except OSError as exc:
+                raise HTTPException(500, "Could not persist a profile backup; no save sent.") from exc
+            try:
+                write = await network.save_profile_list(leader["ip"], leader["scheme"], payload)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            after = None
+            ok = False
+            for _ in range(3):
+                await asyncio.sleep(1)
+                after = as_dict(await network.command(leader["ip"], leader["scheme"], SAVED_COMMAND))
+                ok = verify_height_create(as_dict(saved), after, proposal)
+                if ok:
+                    break
+            return {"verified": ok, "outcome": "verified" if ok else "unverified",
+                    "backup_file": backup, "original_saved_response": as_dict(saved),
+                    "proposed_profile": proposal, "after": after, "write": write,
+                    "writes_sent": 1, "activation_sent": False}
 
     @app.post("/api/firmware")
     async def firmware_info(req: Target):

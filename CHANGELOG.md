@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3 — 2026-12-26
+
+- Add separately opted-in creation of a new saved role-13 profile from a fresh dry run, with unique name/ID, identity and stale-list checks.
+- Persist private pre-write backup, send one fixed raw POST, verify existing profiles/current ID and appended profile through readback. No activation, deletion, overwrite or automatic retry.
+- Add profile creation controls and downloadable result; clarify experimental topology versus audio support.
+
 ## 0.4.2 — 2026-12-26
 
 - Fix saved-profile activation during an in-flight topology read: stop monitoring, wait for the pending read, prevent stale rendering and duplicate activation.

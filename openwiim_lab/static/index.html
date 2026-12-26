@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.4.2"></script>
+<script defer src="/static/app.js?v=0.4.3"></script>
 </head>
 <body>
 <div class="shell">
@@ -75,8 +75,16 @@
     <div class="toolbar"><label>Home Theater profile<select id="researchProfile"></select></label><label>Height player<select class="device-select" id="heightDevice"></select></label><button id="heightPreview" class="primary">Build dry run</button><button id="downloadHeight">Download preview JSON</button></div>
     <div id="heightSummary" role="status" class="group-warnings">No preview generated.</div>
     <details><summary>Proposed profile and backup</summary><pre id="heightRaw">No preview yet.</pre></details>
+    <p id="heightWriteNotice">Creating a saved profile requires OPENWIIM_PROFILE_WRITE=1 plus group and height control.</p>
+    <div id="heightCreatePanel" hidden>
+      <h2>Create height profile</h2><p>Append a new profile after reviewing a fresh dry run. Existing profiles are backed up and read back; no activation is sent.</p>
+      <label>New profile name<input id="heightProfileName" maxlength="64" placeholder="OpenWiiM 5.1.2 - Height"></label>
+      <div class="inline wrap-actions"><button id="heightCreate" class="primary">Create height profile</button><button id="downloadHeightCreate">Download save result JSON</button></div>
+      <div id="heightCreateSummary" role="status">No profile saved.</div>
+      <details><summary>Save result and original backup</summary><pre id="heightCreateRaw">No result yet.</pre></details>
+    </div>
   </div>
-  <div class="panel"><h2>Channel evidence</h2><div class="table-wrap"><table><thead><tr><th>Saved role</th><th>Channel</th><th>Evidence</th></tr></thead><tbody><tr><td>Center</td><td>3</td><td>Hardware</td></tr><tr><td>Surround pair</td><td>10</td><td>Hardware</td></tr><tr><td>Height left</td><td>11</td><td>APK</td></tr><tr><td>Height right</td><td>12</td><td>APK</td></tr><tr><td>Height pair</td><td>13</td><td>APK + active topology; independent audio unverified</td></tr></tbody></table></div><p>APK 3.6.15.261208: external height setup is listed for WiiM_Ultimate only. WiiM Bar has a separate height-audio setting. No unverified write controls are enabled.</p></div>
+  <div class="panel"><h2>Channel evidence</h2><div class="table-wrap"><table><thead><tr><th>Saved role</th><th>Channel</th><th>Evidence</th></tr></thead><tbody><tr><td>Center</td><td>3</td><td>Hardware</td></tr><tr><td>Surround pair</td><td>10</td><td>Hardware</td></tr><tr><td>Height left</td><td>11</td><td>APK</td></tr><tr><td>Height right</td><td>12</td><td>APK</td></tr><tr><td>Height pair</td><td>13</td><td>APK + active topology; independent audio unverified</td></tr></tbody></table></div><p>APK 3.6.15.261208: external height setup is listed for WiiM_Ultimate only. WiiM Bar has a separate height-audio setting. Role 13 can be saved only using explicit profile-write opt-in; audio separation is not verified.</p></div>
 </section>
 <section id="firmware" class="page" hidden>
   <div class="panel"><h2>OTA metadata</h2><p>Read firmware components and raw update status from registered players. No update, cloud query or download is initiated.</p>
