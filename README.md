@@ -207,3 +207,15 @@ Exports omit raw payloads and endpoint addresses. Stream comparisons now
 require separate receivers and sequence/tick matches within a 250 ms capture
 window, preventing false comparisons across successive same-receiver sessions.
 No TCP reassembly or decryption. See [transport research](docs/TRANSPORT_RESEARCH.md).
+
+## Offline LC3plus HR diagnostics (experimental)
+
+On Debian, install `liblc3-1` (HR API required). No Python dependency or changes to the running Lab server.
+
+```bash
+sudo apt install liblc3-1
+.venv/bin/python -m openwiim_lab.lc3plus
+.venv/bin/python -m openwiim_lab.lc3plus --pcap data/research/wiim-mirror-all.pcap
+````
+
+The first command tests two independent 200-byte, 48 kHz/10 ms mono frames with synthetic tones. The optional local capture mode reads up to 64 MiB/100,000 packets of classic Ethernet PCAP and reports aggregate decode status, half equality and activity without exporting audio or device identifiers. The largest research capture returned 65,118 accepted blocks and zero nonzero decoder statuses. This is strong codec evidence, not proof of actual receiver playback, channel assignment or protocol support. No live sender, decoding service, or firmware modification. Review codec licensing before distribution.
