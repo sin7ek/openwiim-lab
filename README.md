@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.3** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.4** is a hardware-testing preview with active topology and live grouping research.
 
 ## Quick start (Debian/Linux)
 
@@ -198,3 +198,12 @@ Independent project; not affiliated with WiiM/Linkplay. MIT license.
   and payload bytes. Captures are processed in memory, not persisted.
 - See [transport research](docs/TRANSPORT_RESEARCH.md) for the actual Ultra/Pro/Mini
   experiment. Role 13 activation is verified; independent height output is not.
+
+### Session analysis (0.4.4)
+
+Transport Analyzer also summarizes observed SearchGroup announcements and
+selected TCP ports 18008/24012/25012/26001, with candidate clock exchanges.
+Exports omit raw payloads and endpoint addresses. Stream comparisons now
+require separate receivers and sequence/tick matches within a 250 ms capture
+window, preventing false comparisons across successive same-receiver sessions.
+No TCP reassembly or decryption. See [transport research](docs/TRANSPORT_RESEARCH.md).

@@ -83,8 +83,15 @@ $("transportAnalyze").onclick=()=>run("Analyzing capture…",async()=>{
  const response=await fetch("/api/transport/analyze",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
  const data=await response.json();if(!response.ok)throw Error(data.detail||"Analysis failed.");
  const r=data.report;downloads.transport=r;
- $("transportRows").replaceChildren(...r.streams.map(s=>{let tr=el("tr"),local=data.local_streams.find(x=>x.stream===s.stream);tr.append(el("td",s.stream+" · "+local.destination+":"+local.destination_port),el("td",s.candidate_data_frames),el("td",s.frames_per_second??"—"),el("td",s.candidate_body_bitrate_bps==null?"—":Math.round(s.candidate_body_bitrate_bps/1000)+" kbps"));return tr}));
- $("transportComparisons").replaceChildren(...(r.comparisons.length?r.comparisons.map(c=>el("p",c.streams.join(" / ")+": "+c.identical_candidate_bodies+" / "+c.matched_sequence_and_tick+" matching candidate bodies; "+c.identical_full_udp_payloads+" fully identical UDP payloads.")):[el("p","No comparable data streams found.")]));
+ $("transportRows").replaceChildren(...r.streams.map(s=>{let tr=el("tr"),local=data.local_streams.find(x=>x.stream===s.stream);tr.append(el("td",s.stream+" · "+local.destination+":"+local.destination_port),el("td",s.first_capture_s.toFixed(2)+"–"+s.last_capture_s.toFixed(2)+" s"),el("td",s.candidate_data_frames),el("td",s.frames_per_second??"—"),el("td",s.candidate_body_bitrate_bps==null?"—":Math.round(s.candidate_body_bitrate_bps/1000)+" kbps"));return tr}));
+ $("transportComparisons").replaceChildren(...(r.comparisons.length?r.comparisons.map(c=>el("p",c.streams.join(" / ")+": "+c.identical_candidate_bodies+" / "+c.matched_sequence_and_tick+" matching candidate bodies; "+c.identical_full_udp_payloads+" fully identical UDP payloads.")):[el("p","No comparable simultaneous streams to distinct receivers found.")]));
+ const session=r.session;
+ $("transportSession").replaceChildren(...[
+  el("p",session.wmrm_announcements.length+" WMRM SearchGroup announcements · "+session.tcp_flows.length+" candidate TCP control connections"),
+  ...session.wmrm_announcements.map(m=>el("p",m.capture_s.toFixed(3)+" s · "+m.transport+" "+m.port+" · WMRM "+m.version+" · roles "+m.channel_roles.join(", "))),
+  ...session.candidate_clock_exchanges.map(c=>el("p",c.matched_sequence_echo+" matched clock candidates · median capture response "+(c.capture_response_minus_request_ms?.median??"—")+" ms"))
+ ]);
+ $("transportSessionRaw").textContent=pretty(session);
  $("transportRaw").textContent=pretty(r);
 });
 downloadButton("transportDownload","transport",()=>downloads.transport);

@@ -1,7 +1,7 @@
 # Project status
 
 - Repository: sin7ek/openwiim-lab
-- Version: 0.4.3 preview
+- Version: 0.4.4 preview
 - Port: 23913
 - Target: existing OpenSurround Debian NUC, on main home LAN
 - Stack: Python/FastAPI/httpx, SQLite, static vanilla JS UI
@@ -16,3 +16,5 @@
 - v0.4.2 adds opt-in activation of existing role-13 profiles and waits for pending monitor reads before activation. Automated tests pass; the new wrapper has not yet been tested on physical players.
 
 - v0.4.3 adds opt-in append-only height profile creation, pre-write local backup and readback verification. Mock-tested; new automatic save path not yet validated on physical hardware.
+
+- Session capture research: WMRM role list is visible in SearchGroup, candidate clock exchanges on TCP 24012, opaque control on TCP 25012, TCP 26001 connections followed by UDP 26002 media. Session analyzer added and tested on the two private physical captures.

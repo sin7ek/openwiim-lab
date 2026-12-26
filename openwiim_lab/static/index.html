@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.4.3"></script>
+<script defer src="/static/app.js?v=0.4.4"></script>
 </head>
 <body>
 <div class="shell">
@@ -94,7 +94,8 @@
 </section>
 <section id="transport" class="page" hidden>
   <div class="panel"><h2>Local PCAP analysis</h2><p>Classic Ethernet PCAP, up to 16 MiB. IPv4 UDP destination port 26002. No decoding, injection or persistent capture storage.</p><label for="transportFile">Capture file</label><input id="transportFile" type="file" accept=".pcap,.cap"><div class="inline wrap-actions"><button class="primary" id="transportAnalyze">Analyze capture</button><button id="transportDownload">Download anonymized JSON</button></div></div>
-  <div class="panel"><h2>UDP streams</h2><div class="table-wrap"><table><thead><tr><th>Stream / destination</th><th>Data frames</th><th>Frames/s</th><th>Body bitrate</th></tr></thead><tbody id="transportRows"></tbody></table></div></div>
+  <div class="panel"><h2>UDP streams</h2><div class="table-wrap"><table><thead><tr><th>Stream / destination</th><th>Capture window</th><th>Data frames</th><th>Frames/s</th><th>Body bitrate</th></tr></thead><tbody id="transportRows"></tbody></table></div></div>
+  <div class="panel"><h2>WMRM session analysis</h2><div id="transportSession">No capture analyzed.</div><details><summary>Control flows and candidate clock exchange</summary><pre id="transportSessionRaw">No results yet.</pre></details><p>Only observed TCP segments and selected control ports are inspected. No decryption or playback.</p></div>
   <div class="panel"><h2>Stream comparison</h2><div id="transportComparisons">No capture analyzed.</div><details><summary>Header hypothesis, sequence and capture timing</summary><pre id="transportRaw">No results yet.</pre></details><p>Capture arrival times are not acoustic synchronization or end-to-end delay. Matching data bodies are not proof of receiver decoding.</p></div>
 </section>
 <section id="scanner" class="page" hidden>

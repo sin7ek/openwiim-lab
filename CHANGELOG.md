@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4 — 2026-12-26
+
+- Analyze WMRM SearchGroup announcements, selected TCP connections, candidate clock exchanges and relative audio-stream windows.
+- Exclude same-receiver or temporally unrelated sequence/tick comparisons; redact identities and payloads in exports.
+- Document physical evidence for separate discovery, timing, opaque control and media transport.
+
 ## 0.4.3 — 2026-12-26
 
 - Add separately opted-in creation of a new saved role-13 profile from a fresh dry run, with unique name/ID, identity and stale-list checks.

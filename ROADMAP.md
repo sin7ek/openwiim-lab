@@ -49,3 +49,8 @@
 - [x] Opt-in append-only height profile creation, local backup and readback verification
 - [ ] Hardware-test creation wrapper and profile preservation
 - [ ] Investigate legacy device discovery/identity responses before permitting controls
+
+- [x] Observe WMRM SearchGroup, candidate clock exchange and transport session connection sequence
+- [x] Correct cross-session body comparisons and add redacted session analysis
+- [ ] Verify 24012 field meanings and 25012 control message semantics using isolated captures
+- [ ] Add optional pywiim read-only Audio Pro MkII adapter (physical pywiim connectivity already verified)
