@@ -76,10 +76,13 @@ These are not proof of Atmos decoding on Ultra.
 | multiroom:get_source_cache_time | APK literal; read candidate |
 | multiroom:subwooferGetPairInfo | APK literal; read candidate |
 
+See the follow-up [Extended channel research](EXTENDED_CHANNELS.md) for
+traced product gates, profile writer transport and targeted getter probes.
+
 ## Next experiments
 
-1. Trace device capability checks, height placement and setup payloads.
-   Distinguish Bar-specific code, model gates and firmware capability flags.
+1. Product gates and save transport are traced in the follow-up. Firmware
+   capability and placement-setting requests remain open.
 2. Collect read-only Ultra/Pro capability and UPnP descriptions. Where a Bar
    is available, compare its saved profiles and reported topology without
    changing anything. Do not buy hardware solely on the APK findings.

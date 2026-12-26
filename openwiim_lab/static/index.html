@@ -12,6 +12,7 @@
   <nav aria-label="Main navigation">
     <button class="nav active" data-tab="devices">Devices</button>
     <button class="nav" data-tab="groups">Group explorer</button>
+    <button class="nav" data-tab="research">5.1.2 research</button>
     <button class="nav" data-tab="scanner">API scanner</button>
     <button class="nav" data-tab="console">API console</button>
     <button class="nav" data-tab="upnp">UPnP explorer</button>
@@ -56,6 +57,24 @@
     <pre id="groupEventRaw">Select an event to inspect it.</pre>
   </div>
   <details class="panel"><summary>Latest raw API responses</summary><pre id="groupRaw">No response yet.</pre></details>
+</section>
+<section id="research" class="page" hidden>
+  <div class="panel">
+    <h2>Extended channel capabilities</h2>
+    <p>Read-only checks on a registered player. The app model filter and firmware responses are separate evidence; no height playback is inferred.</p>
+    <div class="toolbar"><label>Player<select class="device-select" id="researchDevice"></select></label><button class="primary" id="researchScan">Read capabilities</button><button id="downloadResearch">Download research JSON</button></div>
+    <div id="researchSummary" class="group-warnings" role="status">No device sampled.</div>
+    <div class="table-wrap"><table><thead><tr><th>Probe</th><th>Result</th></tr></thead><tbody id="researchRows"></tbody></table></div>
+    <details><summary>Raw capability responses</summary><pre id="researchRaw">No results yet.</pre></details>
+  </div>
+  <div class="panel">
+    <h2>Height pair preview · channel 13</h2>
+    <p>Choose an existing 5.1 theater profile and a different registered player. Generate a proposed profile and original profile-list backup without saving or activating anything.</p>
+    <div class="toolbar"><label>Home Theater profile<select id="researchProfile"></select></label><label>Height player<select class="device-select" id="heightDevice"></select></label><button id="heightPreview" class="primary">Build dry run</button><button id="downloadHeight">Download preview JSON</button></div>
+    <div id="heightSummary" role="status" class="group-warnings">No preview generated.</div>
+    <details><summary>Proposed profile and backup</summary><pre id="heightRaw">No preview yet.</pre></details>
+  </div>
+  <div class="panel"><h2>Channel evidence</h2><div class="table-wrap"><table><thead><tr><th>Saved role</th><th>Channel</th><th>Evidence</th></tr></thead><tbody><tr><td>Center</td><td>3</td><td>Hardware</td></tr><tr><td>Surround pair</td><td>10</td><td>Hardware</td></tr><tr><td>Height left</td><td>11</td><td>APK</td></tr><tr><td>Height right</td><td>12</td><td>APK</td></tr><tr><td>Height pair</td><td>13</td><td>APK</td></tr></tbody></table></div><p>APK 3.6.15.261208: external height setup is listed for WiiM_Ultimate only. WiiM Bar has a separate height-audio setting. No unverified write controls are enabled.</p></div>
 </section>
 <section id="scanner" class="page" hidden>
   <div class="panel toolbar"><label>Device<select class="device-select" id="scanDevice"></select></label><button class="primary" id="scan">Run read-only scan</button></div>

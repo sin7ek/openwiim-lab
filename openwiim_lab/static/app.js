@@ -1,10 +1,10 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
+const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
 let devices=[],catalog=[],experimental=false,groupControl=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
-const downloads={scan:null,console:null,upnp:null,diff:null,observations:null,activation:null};
+const downloads={scan:null,console:null,upnp:null,diff:null,observations:null,activation:null,research:null,height:null};
 function downloadJSON(name,data){if(data===null||data===undefined)throw Error("No result yet. Run the corresponding operation first.");const blob=new Blob([pretty(data)+"\n"],{type:"application/json"}),url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="openwiim-"+name+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function downloadButton(id,name,fn){$(id).onclick=()=>run("Preparing download…",async()=>downloadJSON(name,await fn()))}
 
@@ -18,6 +18,39 @@ async function loadDevices(){devices=await api("devices");$("count").textContent
 function choose(id){let ip=$(id).value;if(!ip)throw Error("Register a player first.");return ip}
 $("discover").onclick=()=>run("Searching LAN…",async()=>{let found=await api("discover",{});await loadDevices();if(!found.length)throw Error("No validated players found via SSDP. Try adding by IP.")});
 $("add").onsubmit=e=>{e.preventDefault();run("Validating player…",async()=>{await api("devices",{ip:$("ip").value.trim()});$("ip").value="";await loadDevices()})};
+function resetHeightPreview(){
+ downloads.height=null;$("heightRaw").textContent="No preview yet.";$("heightSummary").textContent="No preview generated.";
+}
+function resetResearch(){
+ downloads.research=null;resetHeightPreview();fill($("researchProfile"),[]);
+ $("researchSummary").textContent="No device sampled.";$("researchRows").replaceChildren();$("researchRaw").textContent="No results yet.";
+}
+$("researchDevice").onchange=resetResearch;
+$("researchProfile").onchange=resetHeightPreview;
+$("heightDevice").onchange=resetHeightPreview;
+$("researchScan").onclick=()=>run("Reading capability probes…",async()=>{
+ const ip=choose("researchDevice");resetResearch();
+ const result=await api("research/capabilities",{ip});
+ if($("researchDevice").value!==ip)return;
+ downloads.research=result;
+ $("researchSummary").textContent=(result.project||"Unknown project")+" · "+result.model_gate_note+" Firmware height support: unknown.";
+ $("researchRows").replaceChildren(...result.probes.map(r=>{let tr=el("tr"),td=el("td");td.append(el("span",r.outcome,"tag "+r.outcome));tr.append(el("td",r.purpose+" · "+r.command,"code"),td);return tr}));
+ fill($("researchProfile"),result.profiles.filter(p=>p.group_type===3&&p.group_id).map(p=>[p.group_id,p.group_name||p.group_id]));
+ $("researchRaw").textContent=pretty(result);
+});
+$("heightPreview").onclick=()=>run("Building offline profile preview…",async()=>{
+ const ip=choose("researchDevice"),height_ip=choose("heightDevice"),group_id=$("researchProfile").value;
+ if(!downloads.research||!group_id)throw Error("Read capabilities and select a Home Theater profile first.");
+ if(ip===height_ip)throw Error("Select a different height player.");
+ resetHeightPreview();
+ const result=await api("research/height-preview",{ip,height_ip,group_id});
+ if($("researchDevice").value!==ip||$("heightDevice").value!==height_ip||$("researchProfile").value!==group_id)return;
+ downloads.height=result;
+ $("heightSummary").textContent="Dry run only · "+result.proposed_profile.slavelist.length+" proposed followers · zero writes sent.";
+ $("heightRaw").textContent=pretty(result);
+});
+downloadButton("downloadResearch","height-research",()=>downloads.research);
+downloadButton("downloadHeight","height-preview",()=>downloads.height);
 function resultRows(results=[]){let by=new Map(results.map(r=>[r.command,r]));$("scanRows").replaceChildren(...catalog.map(c=>{let r=by.get(c.command),tr=el("tr"),cmd=el("td"),button=el("button",c.command,"table-btn");button.onclick=()=>{$("scanOutput").textContent=pretty(r||c)};cmd.append(button);let tag=el("span",r?r.outcome:"Not tested","tag "+(r?.outcome||"")),td=el("td");td.append(tag);tr.append(cmd,el("td",c.category),el("td",c.description),td,el("td",r?r.elapsed_ms+" ms":"—"));return tr}))}
 $("scan").onclick=()=>run("Scanning device…",async()=>{let results=await api("scan",{ip:choose("scanDevice")});downloads.scan=results;resultRows(results);$("scanOutput").textContent=pretty(results)});
 $("scanDevice").onchange=()=>{downloads.scan=null;resultRows();$("scanOutput").textContent="Select a result to inspect its raw response."};

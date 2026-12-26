@@ -16,6 +16,7 @@ from .catalog import COMMANDS, entries
 from .store import Store, state_diff, now
 from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as_dict, integer
 from .group_control import profile_plan, activation_command, verified, uuid_key
+from .research import PROBES, summarize, preview_height_pair
 
 STATIC = Path(__file__).parent / "static"
 
@@ -31,6 +32,11 @@ class GroupRequest(Target):
 class ActivateRequest(Target):
     group_id: str = Field(min_length=1, max_length=128)
     confirm: bool = False
+
+
+class HeightPreviewRequest(Target):
+    group_id: str = Field(min_length=1, max_length=128)
+    height_ip: str
 
 
 class Console(Target):
@@ -193,6 +199,39 @@ def create_app(db_path=None):
             ok = verified(plan, after)
             return {"verified": ok, "outcome": "verified" if ok else "unverified",
                     "before": before, "after": after, "write": write}
+
+    async def research_identity(ip):
+        registered = target(ip)
+        fresh = await network.identify(registered["ip"])
+        if not fresh or not uuid_key(registered.get("uuid")) or uuid_key(fresh.get("uuid")) != uuid_key(registered.get("uuid")):
+            raise HTTPException(409, "Device identity changed or unavailable; register it again.")
+        return fresh
+
+    @app.post("/api/research/capabilities")
+    async def research_capabilities(req: Target):
+        # Explicit, fixed getters; never use arbitrary strings or advertised addresses.
+        async with lock:
+            d = await research_identity(req.ip)
+            reports = []
+            for command, purpose in PROBES:
+                r = await network.command(d["ip"], d["scheme"], command)
+                reports.append({**r, "command": command, "purpose": purpose})
+            result = summarize(d, reports)
+            result["captured"] = now()
+            return result
+
+    @app.post("/api/research/height-preview")
+    async def research_height_preview(req: HeightPreviewRequest):
+        async with lock:
+            leader = await research_identity(req.ip)
+            candidate = await research_identity(req.height_ip)
+            saved = await network.command(leader["ip"], leader["scheme"], SAVED_COMMAND)
+            try:
+                result = preview_height_pair(leader, saved, req.group_id, candidate, store.devices())
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            result["captured"] = now()
+            return result
 
     @app.post("/api/scan")
     async def scan_device(req: Target):

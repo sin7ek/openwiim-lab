@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-26
+
+- Add separate 5.1.2 research tab, fixed read-only capability probes, JSON downloads and offline role-13 profile preview with untouched source backup. No experimental write controls.
+- Trace Ultimate-specific height-setup gate, separate Bar height EQ and full-profile-list POST writer; document evidence and remaining firmware unknowns.
+- Mark v0.3.0 group control physically verified in both directions; clarify retained channel 3 label in multiroom.
+
 ## 0.3.0 — 2026-12-26
 
 - Opt-in saved-profile activation with strict member identity and topology verification, explicit confirmation, no automatic write retries, and JSON result download.

@@ -1,0 +1,109 @@
+# Extended channel research — 2026-12-26
+
+Source: WiiM Home 3.6.15.261208, user-provided XAPK (hash and method in
+[APK research](APK_RESEARCH.md)). All findings here are from static analysis
+unless explicitly attributed to physical testing. No APK, device IDs,
+decompiled source, or captured traffic is published.
+
+## Product gate: Ultimate, not Bar
+
+The bundled `assets/device_settings_config.json` contains distinct settings:
+- `heightSetup`: Home Theater setting, product list contains only
+  `WiiM_Ultimate`. The current `WiiM_Ultra` is not listed.
+- `height_audio`: Sound setting, listed for `WiiM_Bar`, its CN and demo variants.
+- Center and surround setup include ordinary Ultra and Ultimate; Bar is
+  listed for surround but not external center.
+
+The app also checks `DeviceProperty.isWiiMUltimate(project)` in its
+height-setup UI handler (classes3.dex code items 0x3757e4, 0x414fb0).
+The helper tests for the Ultimate project string. This is a client-side
+gate; it is **not** evidence of whether a different device firmware
+implements a height-role writer or has a decoder.
+
+`assets/device_config_info.json` groups internal projects
+`WiiM_Ultra_X` and `WiiM_Ultimate` under the display name WiiM Ultimate
+and lists product IDs 248 and 257 together. This does not establish a
+release date, retail specification, availability or exact per-ID mapping.
+
+## Height group construction, static evidence
+
+The height setup screen passes the current type-3 group and selected
+devices into the ordinary surround-group builder (classes3.dex
+0x26c9cc → 0x2f01ec → 0x502c78). The builder assigns:
+- Left/right separately: saved member channels 11 and 12 (requires both).
+- Stereo device: saved member channel 13.
+- Group type 3, leader channel 0.
+
+The app saves the resulting group into the list, replacing the same group
+ID or adding a new entry, and sets the updater identity (0x236c94).
+The same writer serializes the whole saved-profile list (0x2acd2c),
+including top-level updater, current_group_id and grouplist. Its individual
+groups include group_name, group_id, group_type, update_time, optional
+network_type and country_code, channel and slavelist (member name, UUID,
+optional ipv4 and channel).
+
+Transport: **POST** to /httpapi.asp (scheme/port selected by device),
+raw body starts with `command=multiroom:savenamegrouplist:` followed by
+JSON; no query suffix or URL-encoding step at this call site (0x20a2f8,
+0x2b2be8, 0x368678). Some app paths resolve country metadata externally;
+OpenWiiM Lab does not do this. This is a different transport from the
+verified saved-profile activation GET. No POST writer is implemented.
+A full-list update may replace data; a downloaded readback is not a
+validated restore mechanism.
+
+A separate ordinary LAN role setter constructs
+`multiroom:SlaveChannel:<member-ip>:<integer>` on the leader
+(0x331750). Alternate device/network paths use other mechanisms, including
+a direct follower command. This does not establish that the generic
+setter is appropriate for theater height roles. Do not send speculative
+commands on active players.
+
+Top Front / Middle / Rear selection is present in UI; internal position
+values 0, 1, 2 pass into the setup screen (0x41aa94, 0x41aaf8). A firmware
+placement-setting command is not yet established. Group type 1 is known
+from saved-profile observations, but its meaning is not verified; the app's
+stereo-group reader explicitly selects type 2 (0x50358c). Neither is enabled
+for control.
+
+## New read-only probe set
+
+Probes are fixed and separated from the routine scanner. Their presence
+and GET usage are traced in the app, not hardware proof of the response
+semantics. Exact requests:
+- getStatusEx, multiroom:getSlaveList, multiroom:getnamegrouplist
+- GetAcousticCapability
+- multiroom:ConfigGet:leadtime (0x4506d8)
+- multiroom:ConfigGet:realtime_cache_limit (0x4fcac4)
+- multiroom:get_source_cache_time (0x450088, 0x4fcac4)
+- multiroom:subwooferGetPairInfo (0x20b3f8)
+- EQGetChannels with JSON profile TV or Music, channels [3,4]
+  (0x41a060 and 0x209a94). This is Bar's height audio EQ/gain interface;
+  EQ channel integers are a separate namespace from saved group roles
+  11–13. A response to an EQ getter does not prove external height support.
+
+The research UI returns all outcomes, reported project, and raw data.
+It intentionally reports firmware height support as unknown even if
+the app gate matches or a getter returns JSON.
+
+## Controlled next experiment
+
+1. Read capabilities on the Ultra, Center and Surround Pro individually.
+   Download each JSON before changing selection; share privately, not in
+   public GitHub. Include an extra spare player if available.
+2. On the Ultra, select a saved Home Theater profile and a different
+   registered player in the Height pair preview panel. Download the
+   offline proposal and original profile response. The lab proposes a
+   fresh ID and adds role 13 to a copy; this is deliberately not the app
+   POST payload and not a validated restoration procedure.
+3. Establish a safe full-list save/restore test on disposable hardware,
+   or capture the Ultimate's actual app transaction if available.
+4. Only then attempt an isolated low-volume native audio-channel test
+   with a confirmed recovery path. Confirm the three different layers:
+   saved profile, live group_channel, and independent audio output
+   (including timing and genuine height decoding). An accepted role or
+   positive getter is not enough. Keep upmixing separate.
+
+The new UI/API has simulated tests, and existing profile activation was
+physically confirmed in both directions on Ultra firmware 5.2.836052
+and Pro firmware 4.8.833748. New research probes and preview still need
+physical validation.

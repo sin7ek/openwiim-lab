@@ -36,6 +36,8 @@ def role(mode, group_channel, channel):
         if group_channel in (11, 12, 13):
             return {11: "Height left (APK candidate)", 12: "Height right (APK candidate)", 13: "Height pair (APK candidate)"}[group_channel]
         return "Unknown theater role"
+    if mode == "multiroom" and group_channel == -1 and channel == 3:
+        return "Retained channel 3 (not a theater role)"
     return CHANNELS.get(channel, "Unknown channel")
 
 

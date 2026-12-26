@@ -23,8 +23,11 @@
 ## v0.3 — Protocol research and integration
 - Import authorized app-traffic captures; document encrypted-traffic limitations
 - [x] Reproduce verified existing-profile activation with opt-in UI and REST endpoint
-- [ ] Hardware-test the new control wrapper and HA integration
-- [ ] Extended channel mapping / 5.1.2: trace device gates, height setup and payloads; compare live roles, transport and decoding (see docs/APK_RESEARCH.md)
+- [x] Hardware-test the group control wrapper in both directions
+- [ ] Hardware-test HA integration
+- [x] Extended channel mapping: trace product gates, height role creation and save transport
+- [x] Read-only capability research tab and offline role-13 preview
+- [ ] Validate getter responses, compare live roles, placement setter, transport and decoding (see docs/EXTENDED_CHANNELS.md)
 - [ ] Standalone/deactivation and profile restoration: verify separately before enabling
 - Collaborate with pywiim upstream; expose verified controls to OpenAcoustic Lab and Home Assistant
 - GitHub tagged releases after hardware validation

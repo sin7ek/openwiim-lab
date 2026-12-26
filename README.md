@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.3.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Quick start (Debian/Linux)
 
@@ -103,9 +103,26 @@ curl -u lab -X POST http://localhost:23913/api/groups/activate \
 Replace the example IP and ID with the registered leader and saved ID.
 Omit `-u lab` only if no password is configured on localhost. Check
 `verified` in the response: HTTP success alone does not establish activation.
-The new wrapper has automated mock tests; physical verification applies
-to the underlying command, not yet this UI/API wrapper. Experimental
+The wrapper was physically confirmed for Home Theater and multiroom in both directions, and has automated mock tests. Experimental
 height roles remain disabled for writes.
+
+## 5.1.2 research (read-only)
+
+Open **5.1.2 research**, select a registered device, and choose
+**Read capabilities**. Download the JSON before switching devices.
+This uses a separate fixed list of app-traced getters; responses on
+actual devices remain to be tested. The bundled APK limits its external
+height setup to the internal WiiM_Ultimate project; the firmware capability
+of other models remains unknown.
+
+For an offline configuration experiment, select a saved Home Theater
+profile and a different registered device, then choose **Build dry run**.
+This produces a proposed copy with height pair role 13 and the untouched
+original profile-list response for private download. It never writes,
+saves or activates a profile. No automatic restore is implemented.
+
+See [Extended channel research](docs/EXTENDED_CHANNELS.md) for product
+gates, POST save transport, height role IDs and next experiments.
 
 ## Experimental console
 
@@ -123,6 +140,6 @@ Default database: `data/lab.sqlite3`; override using `OPENWIIM_DB`. Data, packet
 node tests/test_ui.js
 ```
 
-The automated tests use simulated responses; physical Ultra and Pro comparisons established observed group codes; the live explorer, saved-profile query and underlying activation command have been tested on hardware; the new control wrapper still needs hardware validation. See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+The automated tests use simulated responses; physical Ultra and Pro comparisons established observed group codes; the live explorer, saved-profile query and underlying activation command have been tested on hardware; the new research probes still need hardware validation. See [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 Independent project; not affiliated with WiiM/Linkplay. MIT license.
