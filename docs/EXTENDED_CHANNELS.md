@@ -161,3 +161,24 @@ and realtime_cache_limit both 800; source-cache table reported 800 for
 all listed sources, including HDMI (a generic field, not evidence of a
 physical HDMI input). Receiver selection bit is present, but actual role
 13 acceptance and audio output remain untested. No profile writes sent.
+
+## Physical profile creation and height-role activation — 2026-12-26
+
+The Mini accepted a no-op raw POST save, then a temporary ordinary saved
+profile was added and removed. Readback of the restored original profile
+list was byte-identical to the original capture. The temporary profile
+was never activated.
+
+On the Ultra, a new type-3 profile containing existing center (3),
+surround pair (10) and the Mini (13) was saved by the traced full-list
+POST. The original four profiles and current group ID were preserved in
+readback. The existing-profile activation GET then returned OK and live
+getSlaveList reported three slaves with group_type 3 and role codes
+3, 10, 13 respectively. The Mini reported ordinary channel 0 and live
+group_channel 13. All three member volumes were 2 at this capture; volume
+preservation is not established by this test. This verifies both saved
+and active topology on the tested firmware. It does NOT verify emitted
+height audio, source decoding, actual channel separation, or sync.
+The original-profile activation path was previously verified; Ultra
+full-list deletion/restoration has not yet been tested. The research UI
+continues to block experimental height writes pending further validation.
