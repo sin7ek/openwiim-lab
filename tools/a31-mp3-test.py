@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Isolated A31 stereo MP3 experiment; never writes the user's firmware tree."""
+import argparse
+import array
+import base64
+import hashlib
+import ipaddress
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+EXPECTED = "88cc9120f3c719b98d880694ca1c49679aea5157e3020007bd64d4e7035bb0e2"
+RESET = 0x175A0
+OLD = bytes.fromhex("9c0020ae")  # sw zero,156(s1)
+RATE = 44100
+SECONDS = 12
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def patch(data):
+    if sha(data) != EXPECTED or data[RESET:RESET+4] != OLD:
+        raise ValueError("Unexpected A31 ELF; refusing to modify even a temporary copy")
+    # Keep configured encoder=1 across Server::Start. Do not patch fallback,
+    # transport, clock, identity, security, format fields, or executable code elsewhere.
+    return data[:RESET] + bytes(4) + data[RESET+4:]
+
+
+def make_pcm(path):
+    out = array.array("h")
+    for i in range(RATE * SECONDS):
+        t = i / RATE
+        fade = min(1.0, t * 10, (SECONDS - t) * 10)
+        # Non-musical stereo diagnostic sine tones, -26 dBFS peak.
+        amp = 1642 * fade
+        out.extend((round(amp * math.sin(2*math.pi*440*t)),
+                    round(amp * math.sin(2*math.pi*660*t))))
+    if sys.byteorder != "little":
+        out.byteswap()
+    path.write_bytes(out.tobytes())
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError("Unexpected baseline assembly; refusing generated build")
+    return text.replace(old, new)
+
+
+def assembly(text, bitrate):
+    text = replace_once(text, '.asciz "pcm"', '.asciz "mp3"')
+    text = replace_once(text, '    la $a0,pcm_params',
+        '''    la $a0,bitrate_key
+    la $a1,bitrate_value
+    lw $25,%call16(wmrm_config)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)
+    bnez $v0,failed
+    nop
+    la $a0,pcm_params''')
+    text = replace_once(text, 'codec_value:\n    .asciz "mp3"',
+        f'codec_value:\n    .asciz "mp3"\nbitrate_key:\n    .asciz "max_bitrate"\nbitrate_value:\n    .asciz "{bitrate}"')
+    # Observe the real global mode after stream startup/writes, not just config return.
+    # A mismatch is a failed experiment, not evidence that output is MP3.
+    text = replace_once(text, 'playback_done:\n',
+        '''playback_done:
+    lw $t0,%got(g_wmrm_instance)($gp)
+    lw $t1,156($t0)
+    li $t2,1
+    beq $t1,$t2,encoder_one
+    nop
+    li $a0,1
+    la $a1,encoder_other_msg
+    li $a2,21
+    li $v0,4004
+    syscall
+    b encoder_checked
+    nop
+encoder_one:
+    li $a0,1
+    la $a1,encoder_one_msg
+    li $a2,15
+    li $v0,4004
+    syscall
+encoder_checked:
+''')
+    text = replace_once(text, 'write_ok:\n', '''encoder_one_msg:
+    .ascii "ENCODER MODE 1\\n"
+encoder_other_msg:
+    .ascii "ENCODER MODE NOT ONE\\n"
+write_ok:
+''')
+    return text
+
+
+def api(ip, command):
+    # Local device only, self-signed WiiM certificate.
+    with urllib.request.urlopen(f"https://{ip}/httpapi.asp?command={command}",
+        context=ssl._create_unverified_context(), timeout=5) as response:
+        return response.read(65536).decode()
+
+
+def preflight(ip, name):
+    s = json.loads(api(ip, "getStatusEx"))
+    p = json.loads(api(ip, "getPlayerStatusEx"))
+    names = {name, base64.b64encode(name.encode()).decode()}
+    if s.get("DeviceName") not in names:
+        raise RuntimeError("Unexpected DeviceName; verify receiver IP and name")
+    if str(s.get("group")) != "0" or p.get("status") != "stop":
+        raise RuntimeError("Receiver must be standalone and stopped")
+    if not 0 <= int(p["vol"]) <= 20 or str(p.get("mute")) != "0":
+        raise RuntimeError("Set receiver volume to 5–20%, unmute, keep amplifier low")
+    print("Preflight PASS: named receiver standalone, stopped, low volume", flush=True)
+
+
+def run(args, work, root, src):
+    master = ipaddress.IPv4Address(args.master)
+    target = ipaddress.IPv4Address(args.receiver)
+    if not master.is_private or not target.is_private or master == target:
+        raise ValueError("Specify distinct private IPv4 addresses")
+    paths = {tool: shutil.which(tool) for tool in
+             ("mipsel-linux-gnu-gcc", "qemu-mipsel", "bwrap", "timeout")}
+    missing = [k for k,v in paths.items() if not v]
+    if missing:
+        raise RuntimeError("Missing NUC tools: " + ", ".join(missing))
+    preflight(str(target), args.receiver_name)
+    # No automatic changes to persistent group profiles or volume.
+    asm = work / "test.S"
+    asm.write_text(assembly((src / "wmrm-pcm-clocked.S").read_text(), args.bitrate))
+    make_pcm(work / "test.pcm")
+    guestlib = root / "system/workdir/lib"
+    syslib = root / "lib"
+    exe = work / "probe"
+    subprocess.run([paths["mipsel-linux-gnu-gcc"], "-mips32r2", "-mabi=32",
+        "-mhard-float", "-O2", "-fPIC", "-fno-stack-protector", "-nostdlib",
+        "-no-pie", "-Wl,-e,_start", "-Wl,--hash-style=sysv",
+        "-Wl,--dynamic-linker=/lib/ld-uClibc.so.0",
+        "-Wl,--allow-shlib-undefined", f"-Wl,-rpath-link,{guestlib}",
+        f"-Wl,-rpath-link,{syslib}", "-Wl,--no-as-needed",
+        f"-L{guestlib}", f"-L{syslib}", f'-DLAB_MASTER_IP="{master}"',
+        f"-DLAB_MASTER_IP_LE={int.from_bytes(master.packed,'little')}",
+        str(asm), str(src / "wmrm-virtual-clock-bridge.c"),
+        "-l:libwmrm.so", "-l:libcrypto.so.1.1", "-l:libpthread.so.0",
+        "-l:librt.so.0", "-l:libdl.so.0", "-l:libc.so.0", "-lgcc",
+        "-o", str(exe)], cwd=work, check=True)
+    print("Build PASS", flush=True)
+    bridge = work / "bridge"
+    bridge.mkdir()
+    fifo = bridge / "audio.fifo"
+    os.mkfifo(fifo)
+    # Drain native renderer FIFO without playing sound on the NUC.
+    reader = subprocess.Popen(["cat", str(fifo)], stdout=subprocess.DEVNULL)
+    proc = None
+    joined = False
+    try:
+        cmd = [paths["timeout"], "65s", paths["bwrap"], "--unshare-all",
+            "--share-net", "--die-with-parent", "--new-session",
+            "--ro-bind", str(root), "/guest", "--ro-bind",
+            str(Path(paths["qemu-mipsel"]).resolve()), "/qemu-mipsel",
+            "--ro-bind", str(exe), "/probe", "--ro-bind",
+            str(work / "overlay"), "/overlay", "--bind", str(bridge), "/pcm-bridge",
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+            "--dir", "/var/run", "--", "/qemu-mipsel", "-L", "/guest",
+            "-E", "LD_LIBRARY_PATH=/overlay:/guest/system/workdir/lib:/guest/lib", "/probe"]
+        print("Starting isolated master. Only join the designated test receiver.", flush=True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace", bufsize=1)
+        ready = threading.Event()
+        observed = set()
+        def relay():
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+                for marker in ("WMRM INIT OK", "ENCODER MODE 1", "ENCODER MODE NOT ONE", "PCM WRITE OK"):
+                    if marker in line:
+                        observed.add(marker)
+                if "WMRM INIT OK" in line:
+                    ready.set()
+        thread = threading.Thread(target=relay, daemon=True)
+        thread.start()
+        if not ready.wait(8):
+            raise RuntimeError("Master init not observed; no join sent")
+        time.sleep(2)
+        preflight(str(target), args.receiver_name)
+        if proc.poll() is not None:
+            raise RuntimeError("Master exited before join")
+        response = api(str(target), f"ConnectMasterAp:JoinGroupMaster:eth{master}:wifi0.0.0.0")
+        joined = True
+        print("JOIN response:", response[:100], flush=True)
+        rc = proc.wait(timeout=65)
+        thread.join(timeout=3)
+        print("MASTER EXIT:", rc)
+        if rc or "PCM WRITE OK" not in observed or "ENCODER MODE 1" not in observed:
+            raise RuntimeError("Master/write/encoder-mode validation failed")
+        print("MODE/WRITE PASS (not proof of MP3 wire data or audible playback)")
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        reader.terminate()
+        reader.wait()
+        if joined:
+            print("Check receiver group status; ungroup manually in WiiM Home if needed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path("evidence/firmware/arylic-rootfs"))
+    parser.add_argument("--master")
+    parser.add_argument("--receiver")
+    parser.add_argument("--receiver-name", default="Buiten")
+    parser.add_argument("--bitrate", type=int, choices=[128, 320], default=128)
+    parser.add_argument("--run", action="store_true", help="explicitly permit private LAN join/playback")
+    parser.add_argument("--control", action="store_true", help="use unmodified temporary library with same MP3 setting")
+    args = parser.parse_args()
+    root = args.root.resolve()
+    data = (root / "system/workdir/lib/libwmrm.so").read_bytes()
+    modified = patch(data)
+    if args.run and not (args.master and args.receiver):
+        parser.error("--run requires --master and --receiver")
+    src = Path(__file__).resolve().parent.parent / "research/native-pcm-milestone"
+    with tempfile.TemporaryDirectory(prefix="a31-mp3-") as directory:
+        work = Path(directory)
+        overlay = work / "overlay"
+        overlay.mkdir()
+        (overlay / "libwmrm.so").write_bytes(data if args.control else modified)
+        print("SHA guard PASS; original unchanged; temporary overlay only.")
+        print("Control (unmodified)" if args.control else "Experimental reset suppression")
+        if args.run:
+            run(args, work, root, src)
+        else:
+            print("Offline preparation only; use --run for hardware test.")
+
+
+if __name__ == "__main__":
+    main()
