@@ -1,0 +1,63 @@
+# SDK and Spotify Connect interoperability research — 2026-12-27
+
+## Observed persistent group discovery
+
+On the owner's existing WiiM hardware, saved theater and experimental
+height-profile names created by the Lab were visible alongside standalone
+devices and other groups in Spotify Connect. The screenshot and actual
+device/group identity data remain private. Visibility verifies profile
+advertisement to the Spotify client, not successful streaming to that
+profile, native height decoding or independent audio channels.
+
+WiiM documents persistent groups as separately selectable in Spotify:
+[WiiM Persistent Group](https://faq.wiimhome.com/en/support/solutions/articles/72000632790).
+Spotify's [commercial hardware technical requirements](https://developer.spotify.com/partner/documentation/commercial-hardware/implementation/requirements/technical)
+describe single group announcements and Device Aliases. Its
+[ZeroConf API](https://developer.spotify.com/partner/documentation/commercial-hardware/implementation/guides/zeroconf)
+specifies the read-only discovery query and aliases array. The likely
+explanation is aliases advertised by the real WiiM leader; this is a
+hypothesis until a matching local response is recorded. Spotify's eSDK
+does not implement the partner's audio distribution protocol.
+
+### Read-only local verification
+On the same authorized LAN, browse `_spotify-connect._tcp` with
+`avahi-browse -rt _spotify-connect._tcp`. Resolve the advertised IP,
+SRV port and TXT CPath, then use an HTTP GET to that observed endpoint
+with `action=getInfo&version=2.10.0`. Do not guess the port/path, send
+login/addUser/reset actions, or attempt to obtain tokens. Only retain
+remote name, group status, library version, and alias names/group flags
+locally; redact names, unique IDs, keys and addresses before sharing.
+Compare saved group names with aliases and standalone announcements.
+If the aliases are absent, do not infer an implementation from the
+Spotify client's screenshot alone. A later selection/activation test
+would require separate low-volume hardware confirmation.
+
+## SDK availability and candidate sources
+
+| Source | What is established | Relevance / limitation |
+| --- | --- | --- |
+| [Linkplay A31 manufacturer manual (mirror)](https://www.manualslib.com/manual/3584514/Linkplay-A31.html?page=4) | Historical manual mentions SDKs for iOS, Android and PC | Evidence of SDK offering; not a current SDK download, terms, source or proof of WMRM sender API |
+| [Linkplay contact](https://www.linkplay.com/contactus) | Manufacturer contact channel | Request supported local WMRM integration documentation, sender/receiver capability negotiation, identity, clock and permitted platform/license scope |
+| [WiiM Products HTTP API v1.2](https://www.wiimhome.com/pdf/HTTP%20API%20for%20WiiM%20Products.pdf) | Public local control API | Not a native audio sender SDK |
+| [Arylic developer HTTP API](https://developer.arylic.com/httpapi/) and [interface matrix](https://developer.arylic.com/docs/) | Linkplay-device control APIs; router-mode group join documented | Useful for legacy device interop; not a WMRM wire specification |
+| [pywiim](https://github.com/mjcumming/pywiim) | Community library, local control over HTTP/UPnP | Existing upstream integration track; does not establish a native sender implementation |
+| [Spotify eSDK onboarding](https://developer.spotify.com/business/documentation/commercial-hardware/onboarding) | Linkplay is listed as a Systems Integrator; commercial eSDK access is gated by approval and agreements | Official interoperability explanation; do not assume public redistribution or native WMRM audio transport |
+
+No publicly downloadable current vendor WMRM sender SDK or separate official
+WiiM native transport SDK was located in this search. This is not a claim
+that either is nonexistent. Historical SDK evidence may refer to control
+clients rather than a software master. Request the authorized current
+developer offering before assuming any embedded binary is usable on
+x86-64 Linux. Distinguish open-source components from vendor/proprietary
+code and licensing. Do not copy SDK binaries or protected firmware into
+the public repository. Existing packet research continues independently.
+
+Proposed SDK questions: Does a supported Linux/x86-64 master API exist?
+Can it send distinct stereo streams per receiver? Is WMRM 4.3 documented?
+How are identities, session lifecycle, media format negotiation and clock
+alignment managed? What are the licensing requirements for an open-source
+integration? Is there a supported means to expose persistent profiles via
+existing hardware without implementing a Spotify client?
+
+Research date 2026-12-27. No SDK acquired, no manufacturer contacted, and
+no device commands executed for this follow-up.

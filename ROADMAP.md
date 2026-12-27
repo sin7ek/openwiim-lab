@@ -87,3 +87,10 @@ These research milestones are not release-version commitments.
 - [ ] M8: OpenSurround 5.1.2 channel routing and integration.
 - [ ] M9: investigate 7.2.4 as experimental software layout, not a firmware capability.
 - [ ] Keep private replay fixtures and captures outside Git; integrate only independently validated, safe controls.
+
+## SDK and persistent group interoperability
+- [x] Observe Lab-created stored profiles advertised in Spotify Connect on real WiiM hardware; no independent height playback implied.
+- [ ] Verify device aliases with local read-only Spotify ZeroConf getInfo; correlate with saved profile names.
+- [ ] Request/inspect authorized Linkplay or WiiM developer SDK and WMRM master/transport documentation; identify supported platforms, codec and licensing scope.
+- [ ] Compare SDK capabilities against our independent-receiver/sync requirements and the existing pywiim control track.
+- See [SDK research](docs/SDK_RESEARCH.md).

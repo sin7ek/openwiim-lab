@@ -287,3 +287,12 @@ and overlapping data, gaps/conflicts, mid-capture input, tuple reuse,
 redaction, near-match reporting and input bounds); 47 total Python tests
 passed, plus existing Node mock-DOM smoke test. The tool ran successfully
 on all seven original PCAPs offline. No hardware commands were issued.
+
+## 9. SDK / Spotify Connect follow-up
+
+Saved experimental profiles have been observed in the real WiiM Spotify
+Connect device picker. WiiM documents persistent group visibility, but
+whether the leader advertises these as Spotify Device Aliases has not yet
+been verified on the wire. Historical Linkplay A31 documentation references
+SDK offerings; a public current native WMRM transport SDK was not located.
+See [SDK research](SDK_RESEARCH.md) for sources and the read-only next test.
