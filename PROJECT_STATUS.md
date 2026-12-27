@@ -11,10 +11,20 @@
 - Existing OpenSurround and OpenAcoustic Lab deployments are independent and unchanged.
 - See ROADMAP.md for pending work.
 
-- Firmware explorer and offline PCAP analyzer added. Physical capture confirms identical candidate bodies on surround and height streams; independent height playback remains unverified. No firmware image acquired or packet playback attempted.
+- Firmware explorer and offline PCAP analyzer added. Physical capture confirms identical candidate bodies on surround and height streams; independent height playback remains unverified. At that stage no firmware image was acquired or packet playback attempted; see the separate native stereo proof below.
 
 - v0.4.2 adds opt-in activation of existing role-13 profiles and waits for pending monitor reads before activation. Automated tests pass; the new wrapper has not yet been tested on physical players.
 
 - v0.4.3 adds opt-in append-only height profile creation, pre-write local backup and readback verification. Mock-tested; new automatic save path not yet validated on physical hardware.
 
 - Session capture research: WMRM role list is visible in SearchGroup, candidate clock exchanges on TCP 24012, opaque control on TCP 25012, TCP 26001 connections followed by UDP 26002 media. Session analyzer added and tested on the two private physical captures.
+
+- 2026-12-27 native stereo research: the isolated NUC prototype repeatedly
+  played synthetic tones and recognizable local-file music in stereo on
+  a Mini via TCP 26001 (44.1 kHz/320 kb/s MP3). A captured Pro control
+  handshake is still required by the working reference. No-replay joins
+  formed groups with empty UUID; the first 440-byte outbound control
+  record sufficed to register the reference identity. The public Lab
+  remains 0.4.4 and no native sender was integrated. Independent identity,
+  independent receiver streams, sustained realtime playback, lossless and
+  measured sync remain open. See [native stereo research](docs/NATIVE_STEREO_RESEARCH.md).

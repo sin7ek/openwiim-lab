@@ -42,7 +42,8 @@
 - [ ] Verify device codec negotiation and clock/session semantics without speculative writes
 - [ ] Measure acoustic delay and independently routed channel playback
 - [ ] Investigate publicly available, authorized firmware images; no firmware modification
-- [ ] Evaluate an isolated OpenSurround sender only after protocol and receiver support are established
+- [x] Isolated native stereo sender proof on a spare Mini using a recorded reference handshake (MP3/TCP; not LC3plus/UDP).
+- [ ] Establish generic sender support and integration after independent identity and timing validation
 
 - [x] Opt-in saved role-13 profile activation and pending-read-safe UI activation
 - [ ] Hardware-test v0.4.2 activation wrapper in both directions including role 13
@@ -62,8 +63,26 @@
 - [x] Add optional offline codec diagnostics and aggregate per-half activity/equality; bounded local PCAP input, no retained or exported media, no mandatory decoder dependency.
 - [ ] Add time-window channel analysis and review web upload limit independently.
 - [ ] Capture labeled, locally generated eight-channel PCM and 5.1 AC3 tests; verify receiver channel order, source acceptance, and actual acoustic output.
-- [ ] Decode TCP 25012 message structure and service lifecycle independently of the audio codec; preserve existing safety gates.
+- [ ] Decode TCP 25012 message structure and service lifecycle independently of the audio codec; initial record identity effect and differential block structure established; preserve existing safety gates.
 - [x] Implement and test synthetic-only LC3plus HR encoder roundtrip (`python -m openwiim_lab.lc3plus`).
 - [ ] Evaluate resource cost on NUC and codec licensing before live sender work.
 - [ ] DLNA/UPnP DMR discovery and advertised protocol/capability comparison (WiiM, legacy Audio Pro and Arylic); independent renderer playback/clock tests in OpenSurround's opt-in transport PoC. No multiroom sync claim without acoustic measurements.
 - [ ] Feed verified control and transport capabilities into OpenSurround's adapter architecture; flexible layouts up to 9.4.6 are a software design target, not a WiiM firmware feature.
+
+## Native stereo PoC — research milestones (2026-12-27)
+
+See [native stereo and identity research](docs/NATIVE_STEREO_RESEARCH.md).
+These research milestones are not release-version commitments.
+
+- [x] M1: repeated audible native MP3 tone injection to a single spare Mini.
+- [x] M2: repeat stereo test pattern (practical listening pass; objective channel separation still pending).
+- [x] M3: recognizable stereo music from a local FLAC source transcoded to MP3.
+- [x] M4a: isolate identity registration to first 440-byte outbound record; no-replay Join API and SearchGroup controls verified.
+- [ ] M4b: decode control framing and generate a valid independent master identity; distinguish firmware and app roles.
+- [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.
+- [ ] M5: bounded continuous realtime streaming, teardown and recovery.
+- [ ] M6: native lossless transport investigation; separate from verified MP3 and offline LC3plus.
+- [ ] M7: measure per-receiver latency, clock drift and alignment; clock responses already observed.
+- [ ] M8: OpenSurround 5.1.2 channel routing and integration.
+- [ ] M9: investigate 7.2.4 as experimental software layout, not a firmware capability.
+- [ ] Keep private replay fixtures and captures outside Git; integrate only independently validated, safe controls.

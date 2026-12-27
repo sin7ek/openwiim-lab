@@ -1,5 +1,11 @@
 # Transport and firmware investigation — 2026-12-26
 
+**Follow-up (2026-12-27):** a separate native stereo sender proof achieved
+actual audible MP3 playback over TCP 26001 using a private recorded control
+handshake. See [native stereo and identity research](NATIVE_STEREO_RESEARCH.md)
+for the newer experiment. The historical UDP/LC3plus findings below remain
+valid for their tested configuration; neither implies independent heights.
+
 ## Physical setup and result
 
 Ultra leader (Linkplay.5.2.836052), Pro surround receiver

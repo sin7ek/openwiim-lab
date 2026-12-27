@@ -95,3 +95,14 @@ traced product gates, profile writer transport and targeted getter probes.
    independently generated channel-test audio.
 5. Native 5.1.2 requires actual height-channel decoding; simulated/upmixed
    heights are a separate OpenSurround research option.
+
+## Follow-up native stereo control research — 2026-12-27
+
+A subsequent static DEX/native-library inspection and offline comparison of
+Pro/Ultra control records are documented in
+[native stereo research](NATIVE_STEREO_RESEARCH.md). The APK contains
+general DES/ECB, Blowfish and DESede references, but at least one DES path
+appears related to jCIFS/SMB, not established WMRM behavior. The repeated
+eight-byte control block structure remains an observation, not verified
+encryption. Device-side WMRM negotiation may be implemented in firmware
+rather than the app. No proprietary binaries or code are published.

@@ -10,3 +10,11 @@ upload/
 *.apk
 *.xapk
 *.dex
+
+# Private native sender experiments (may embed reference identities/records).
+/evidence/
+/openwiim-native-mp3*.py
+/openwiim-native-identity*.py
+/openwiim-native-searchgroup-probe.py
+/openwiim-native-control-capture.py
+/test.flac

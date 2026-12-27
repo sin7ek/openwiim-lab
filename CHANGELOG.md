@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — research documentation (2026-12-27)
+
+- Record repeatable, audibly confirmed native MP3 playback (tone and local-file stereo) via a private isolated software-master experiment.
+- Document Join API and SearchGroup no-replay controls, first-record master identity registration, and the differential Pro/Ultra control analysis.
+- Distinguish the stereo TCP MP3 proof from the earlier LC3plus HR/UDP offline codec evidence; keep independent identity, multi-receiver playback, lossless and sync open.
+- Update research roadmap and status; static APK findings are hypotheses for WMRM, not identified encryption. No live sender, API or release-version change.
+
 ## 0.4.4 — 2026-12-26
 
 - Analyze WMRM SearchGroup announcements, selected TCP connections, candidate clock exchanges and relative audio-stream windows.

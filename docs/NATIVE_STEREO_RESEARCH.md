@@ -1,0 +1,230 @@
+# Native stereo sender and master identity research — 2026-12-27
+
+Status: physical proof of concept on an authorized, isolated LAN. This is
+a research milestone, **not an integrated OpenWiiM Lab sender**, release,
+firmware modification, or evidence of independent Home Theater heights.
+
+This document publishes independently observed protocol behavior and aggregate
+results. Original PCAPs, replay records, private device identities, local
+addresses, APK binaries and logs remain in the owner's private evidence store.
+No captured media or control payloads are distributed here.
+
+## 1. Test environment and evidence levels
+
+A Debian NUC acted as software master; a WiiM Mini (Linkplay.4.6.833047,
+WMRM 4.3/subversion 7) acted as the spare receiver. A WiiM Pro
+(Linkplay.4.8.833748, WMRM 4.3/subversion 7) supplied an earlier reference
+control session. The reference master was isolated during NUC replay.
+The Ultra supplied a second independent reference capture.
+
+Before live replay, the private experiment verified receiver identity,
+standalone/stopped state, low volume (0–10%, tested at 5%), mute state and
+reference-master API unreachability. Network isolation including alternative
+interfaces was required separately. Reference replay is limited to the
+recorded receiver and expected initial signature. No firmware or persistent
+configuration write was requested; grouping changes nevertheless persisted
+after a transport disconnect. Do not equate transport closure with ungrouping.
+
+Evidence labels: **audibly confirmed** = operator heard expected content;
+**wire/API verified** = measured transport or status; **offline verified** =
+local decode/analysis; **hypothesis** = not yet demonstrated.
+
+## 2. First native stereo playback
+
+| Experiment | Observation | Result |
+| --- | --- | --- |
+| M1 synthetic tone | Repeated 500 Hz tone heard from spare Mini | Audibly confirmed |
+| M2 stereo pattern | 440 Hz left, 880 Hz right, both, then silence; repeated three times | Practical listening pass; separation/crosstalk not instrumentally measured |
+| M3 local file playback | Recognizable stereo music from local FLAC transcoded to MP3 | Audibly confirmed |
+
+M1 used 12 seconds of 44.1 kHz signed 16-bit stereo PCM: one second silence,
+ten seconds 500 Hz tone, one second silence. The confirmed tone used
+amplitude 2000 (approximately -24.3 dBFS peak). M2 used 8000 for increased
+audibility. The receiver's low line output and volume explain the weak
+listening level plausibly, not a measured acoustic attenuation.
+
+The source is encoded with libmp3lame as MPEG-1 Layer III, 44.1 kHz, stereo,
+320 kb/s CBR, joint stereo disabled; Xing/ID3 tags disabled. The offline
+validator requires channel mode 0. Omitting `-joint_stereo 0` produced a
+local frame-validation error at byte zero, before any network session.
+This does **not** establish that the receiver rejects joint stereo.
+
+Verified offline and on the wire for the 12-second tone:
+
+| Metric | Value |
+| --- | ---: |
+| MP3 frames | 461 / 461 transmitted |
+| Encoded duration | 12.042 s |
+| MP3 payload bytes | 481,698 |
+| TCP connections | 24012, 25012, 26001 |
+| Clock replies in successful runs | 108–110 |
+| Received control bytes | 536 |
+| Initial control signature | Repeated exact match |
+
+Connection establishment order varied between 24012 and 25012 without an
+observed playback failure. File playback proves arbitrary source content
+can be transcoded to this transport; it does not prove native FLAC, lossless
+PCM, gapless or sustained realtime streaming. Only one receiver has been
+driven in the software-master playback proof.
+
+## 3. Transport paths (distinct from the earlier LC3plus experiment)
+
+| Service | Evidence in native stereo proof |
+| --- | --- |
+| HTTPS device API | JoinGroupMaster forms group and registers NUC address |
+| UDP 18004 + TCP 18008 | SearchGroup combination forms group; either alone not tested |
+| TCP 24012 | Receiver-initiated clock exchanges |
+| TCP 25012 | Receiver-initiated opaque control exchange |
+| TCP 26001 | Receiver-initiated native MP3 data connection |
+
+Normal grouping was initiated either using the device's JoinGroupMaster API
+or an observed WMRM SearchGroup announcement. Both led to the same initial
+440-byte incoming control signature. SearchGroup announces a master UUID but
+this alone did not set the receiver's reported master UUID.
+
+The reference stereo control sequence consisted of four initial records
+(440, 240, 384, 168 bytes) and a later 240-byte playback record. Their meaning
+is not fully established. The receiver initiated the audio connection
+after the later playback phase during the verified reference replay.
+No raw records are included in the repository.
+
+Candidate MP3 data framing: 56-byte header, magic 98 ba dc fe, type 1,
+format bytes 22 44 ac 00, sequence and sample-position fields; 1044/1045
+byte MP3 frames result in 1100/1101 byte application records. The candidate
+header structure is little-endian `<4sHH4sIQQQIIQ`; further timing fields
+remain provisional. Frame sample count 1152, interval approximately
+26.122 ms at 44.1 kHz. Offline framing/decode passed.
+
+The 32-byte clock request/reply structure is consistent with
+`<IIQQQ`: sequence, kind, echoed receiver tick, candidate master tick,
+trailing field. The experimental sender responded using its monotonic
+nanosecond clock. The actual clock origin, playout mapping and drift
+correction are not established. The short probe used burst delivery at
+approximately twice nominal frame rate and a candidate presentation offset;
+this is not a continuous realtime streaming engine or validation of sync.
+
+The earlier [LC3plus HR/UDP research](TRANSPORT_RESEARCH.md) remains
+independent evidence for 48 kHz/10 ms, two 200-byte blocks over UDP 26002
+in the tested Home Theater configuration. That mode has strong offline
+codec identification but no demonstrated native LC3plus sender playback.
+Do not conflate stereo TCP MP3 with theater UDP LC3plus.
+
+## 4. Master identity isolation (M4a)
+
+An explicit ungroup operation preceded each probe. The receiver's status
+reported a software-master IP and the reference Pro's real UUID during
+successful replay. After the reference Pro reappeared on the network,
+receiver and Pro automatically formed a group again with the real Pro IP
+and same UUID. This is an observed outcome, not a validated general
+handover or automatic restoration feature.
+
+| Probe | Group | Master address | Master UUID |
+| --- | --- | --- | --- |
+| Before join | Standalone | Absent | Absent |
+| Join API only; no replay | Grouped | NUC | Empty |
+| SearchGroup only; no replay | Grouped | NUC | Empty |
+| Join + first outbound 440-byte reference record only | Grouped | NUC | Reference Pro |
+| First-record probe after disconnect | Grouped | NUC | Reference Pro |
+| Full reference replay and playback | Grouped | NUC | Reference Pro |
+
+The no-replay join probe received 440 control bytes and returned 69 clock
+responses; the SearchGroup probe returned 70. The first-record-only probe
+returned 72, transmitted exactly one 440-byte control record and no audio.
+The master UUID persisted during and after that probe. An asynchronous
+after-join query in the prefix probe occurred after the record send; the
+separate no-replay baseline is therefore essential to causal interpretation.
+
+**Result:** the first outbound control record is sufficient in this test
+context to register the reference identity. The later three initial records
+and playback record are not necessary for this result. This does not yet
+identify the byte field or establish how to generate a valid independent
+master identity. Replaying a captured identity is not a generic master
+implementation.
+
+## 5. Control-record differential analysis (M4b)
+
+| Record | Length | 8-byte blocks |
+| --- | ---: | ---: |
+| Receiver initial record | 440 | 55 |
+| Master initial record 1 | 440 | 55 |
+| Master initial record 2 | 240 | 30 |
+| Master initial record 3 | 384 | 48 |
+| Master initial record 4 | 168 | 21 |
+| Playback record | 240 | 30 |
+
+All six share the first 32 bytes and aligned eight-byte blocks at offsets
+40, 48, 56, 64 and 72. Offset 80 matches in five of six. Incoming and
+reference outgoing 440-byte records share an 88-byte prefix. Identical
+eight-byte blocks also appear at different offsets across records
+(e.g. 224/168/112). Complete UUIDs were not found in plain ASCII or as
+the raw binary sequence. These are structural observations, not a cipher
+identification.
+
+The 240-byte initial record 2 and later playback record share 27 of 30
+aligned eight-byte blocks. Only offsets 120, 152 and 160 differ. This is
+useful differential evidence; individual field meanings remain unknown.
+
+Existing captures from the Pro and Ultra to the **same Mini receiver** were
+reanalyzed offline. Both contained an identical first incoming 440-byte
+receiver record. The first outgoing master records share the first 112
+bytes (14 of 55 blocks); remaining 41 aligned blocks differ. The Ultra's
+first outgoing record was identical in two separate captured sessions.
+The comparison uses contiguous TCP bytes from the observed direction,
+not arbitrary individual TCP segment lengths. Other captures contained
+different lengths/configurations or possibly began mid-session; they
+were not treated as equivalent records.
+
+A deterministic eight-byte block encoding or 64-bit cipher is a hypothesis.
+ECB-like behavior is compatible with repeated blocks at varying offsets,
+but the algorithm, mode, framing and any authentication remain unproven.
+Do not attempt speculative live byte changes.
+
+## 6. APK and firmware investigation
+
+The previously supplied WiiM Home 3.6.15.261208 XAPK was reopened for
+static analysis (base APK with four DEX files and ARM64 split).
+The app contains master UUID/WMRM metadata and a JoinGroupMaster literal.
+String references to DES/ECB/NoPadding, Blowfish and DESede are present.
+A targeted DEX scan identified a DES reference near jCIFS/SMB-related
+crypto calls; this may implement NAS access rather than WMRM. General
+Bouncy Castle/Conscrypt references are not WMRM evidence either.
+A targeted string search of libwiimundk.so yielded no direct matches for
+the investigated WMRM service names/ports/cipher names; absence of strings
+is not absence of functionality. The static scan is not a complete callgraph.
+
+It is plausible that the device firmware/SDK performs master-to-follower
+negotiation while the app only requests grouping. Investigate legally
+available documentation/firmware and do not publish proprietary code,
+device-specific replay blobs or credentials. See [APK research](APK_RESEARCH.md).
+
+## 7. Next work and acceptance criteria
+
+- Preserve the private known-good tone, stereo and local-file baselines,
+  logs and hashes; keep actual controls out of the default read-only Lab.
+- Reassemble TCP streams with session boundaries, direction, retransmission
+  handling and record framing; compare repeat captures and controlled
+  configuration changes. Distinguish application record length from TCP
+  segment length. A third reference master can be captured with the same
+  isolated receiver/configuration if existing evidence is insufficient.
+- Establish record semantics and an independent identity without a
+  real master's replay identity. Verify identity before/after disconnect
+  and explicit ungroup; measure and document safe cleanup.
+- Dual receiver: independently identifiable stereo test signals at low
+  volume, with each receiver verified by identity and actual output. This
+  is distinct from ordinary same-content multiroom grouping.
+- Streaming engine: bounded buffering/backpressure, duration beyond
+  12 seconds, end-of-stream, reconnect and clock/presentation timing
+  measurements. Measure relative acoustic or electrical latency and drift;
+  clock reply count does not prove sample alignment.
+- Investigate native lossless or other supported media modes separately.
+  Validate codec licensing before distributing a live codec/backend.
+- OpenSurround integration: route decoded channels, DSP, level matching
+  and clock correction to independently verified nodes. 5.1.2 and 7.2.4
+  remain software architecture goals, not WiiM firmware features.
+
+Private evidence includes the original Pro-reference experiment, louder tone,
+stereo and local file variants, no-replay identity probes, one-record prefix
+probe, receiver control capture, and original PCAPs. Their exact local
+paths, hashes, device identifiers, replay data and test commands are
+retained in a private research handoff, not in this public repository.
+No live code or new public API is shipped by this documentation update.

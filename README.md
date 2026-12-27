@@ -2,6 +2,18 @@
 
 Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.4** is a hardware-testing preview with active topology and live grouping research.
 
+## Research milestone — native stereo playback (2026-12-27)
+
+An isolated software-master experiment on the owner's Debian NUC repeatedly
+played native MP3 test tones and recognizable stereo music on a WiiM Mini
+using TCP 26001 and a recorded Pro control handshake. The first 440-byte
+outbound control record was sufficient to register the reference master
+identity; Join API or SearchGroup alone left the master UUID empty.
+This is a hardware proof of concept, not a shipped sender: independent master
+identity, multiple streams, continuous playback, lossless and measured sync
+remain open. The earlier LC3plus HR/UDP result is a separate research mode.
+See [native stereo and master identity research](docs/NATIVE_STEREO_RESEARCH.md).
+
 ## Quick start (Debian/Linux)
 
 Requires Python 3.11+ and access to the players' LAN.
