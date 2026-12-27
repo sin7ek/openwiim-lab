@@ -93,7 +93,8 @@ These research milestones are not release-version commitments.
 - [x] Verify device aliases with local read-only Spotify ZeroConf getInfo (six group aliases and one standalone alias on the Ultra; names match observed picker).
 - [x] Correlate all six group alias names with saved-profile API data (four type 3, two type 0; standalone has no match).
 - [x] Confirm alias schema: name, id and isGroup are non-null strings; all seven IDs are one character long.
-- [ ] Establish alias selector uniqueness/stability and mapping; verify topology after user-initiated selection.
+- [x] Observe unique sequential alias selectors 1–7 (standalone 1) in one discovery snapshot.
+- [ ] Establish selector stability/mapping and verify topology after confirmed user-initiated selection and playback; initial 72-second monitor remained standalone, selection not confirmed.
 - [ ] Request/inspect authorized Linkplay or WiiM developer SDK and WMRM master/transport documentation; identify supported platforms, codec and licensing scope.
 - [ ] Compare SDK capabilities against our independent-receiver/sync requirements and the existing pywiim control track.
 - See [SDK research](docs/SDK_RESEARCH.md).

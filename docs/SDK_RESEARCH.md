@@ -68,12 +68,21 @@ No direct ID correspondence was demonstrated.
 A follow-up schema-only query confirmed that every alias has exactly
 three fields: name, id and isGroup, all non-null JSON strings. Every id
 is exactly one character long, including the standalone alias. This
-supports a compact endpoint-local selector hypothesis, but actual values,
-uniqueness, stability and relation to stored-profile IDs remain untested.
+supports a compact endpoint-local selector hypothesis. A later query
+confirmed unique sequential string values "1" through "7", in the
+advertised alias order: "1" is standalone and "2"–"7" are groups.
+Stability across profile edits, reboots or firmware changes and the
+relation to stored-profile IDs remain untested.
 
-Next: check the short alias selectors and profile-ID presence/type, and
-separately observe actual WiiM topology before and after a user-initiated
-low-volume Spotify alias selection. A matched display name is not a unique identifier or proof
+An initial topology monitor ran for 72 seconds and repeatedly reported
+slaves=0, surround=0 and group_type=-1 on the Ultra. No active group
+transition was captured. The operator has not yet confirmed successful
+Spotify selection or playback during this interval; therefore this is
+not a negative result for alias activation.
+
+Next: correlate confirmed user-initiated selection and playback with
+getPlayerStatus, getnamegrouplist.current_group_id and getSlaveList,
+including a known supported group as a positive control. A matched display name is not a unique identifier or proof
 of active profile selection. A subsequent test of the experimental
 profiles must verify actual channel assignments and acoustic outputs.
 
