@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Extend offline handshake matrix with per-changed-block bit distances and total differences; document controlled name diffusion and proposed same-model contrast. No cipher or native sender identified.
+
 - Add an optional offline TCP 25012 control trace CLI with SYN-aware session separation, bounded reassembly, overlap/gap reporting and redacted first-window comparisons. No live sender or web-service change.
 - Add optional isolated metadata-only identity_advertise probe with own UDN, HTTP description, and opt-in temporary Avahi publication; not a media renderer or native sender.
 - Add offline handshake_matrix CLI for cross-session exact equivalence classes and ordinal candidate record comparisons, with redacted output and synthetic tests.

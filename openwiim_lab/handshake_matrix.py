@@ -28,8 +28,12 @@ def compare(a, b):
     if len(a) != len(b):
         return {"status": "different_lengths", "lengths": [len(a), len(b)]}
     offsets = [i for i in range(0, len(a), 8) if a[i:i+8] != b[i:i+8]]
+    distances = [sum((x ^ y).bit_count() for x, y in zip(a[i:i+8], b[i:i+8]))
+                 for i in offsets]
     return {"status": "equal_length", "length": len(a),
-            "identical": not offsets, "different_block_offsets": offsets}
+            "identical": not offsets, "different_block_offsets": offsets,
+            "changed_block_bit_distances": distances,
+            "total_different_bits": sum(distances)}
 
 
 def analyze(blobs):
@@ -82,6 +86,7 @@ def analyze(blobs):
                 "Requires first receiver and four master candidates bounded by the repeated eight-byte marker, bidirectional SYN anchoring, and shared initial 32-byte prefix.",
                 "Ordinal alignment is a comparison hypothesis, not a decoded message type or proof of common role.",
                 "Only same-length marker-bounded candidates up to 4096 bytes are compared at aligned eight-byte offsets.",
+                "Bit distances correspond to the listed changed offsets; they measure diffusion, not a cipher, key, field or authentication.",
                 "No raw bytes, addresses, fingerprints, filenames, decryption or traffic generation."
             ]}
 

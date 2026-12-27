@@ -158,3 +158,18 @@ Research date 2026-12-27. No SDK acquired, no manufacturer contacted, and
 only read-only discovery queries executed on the owner's hardware.
 
 The minimal own-name mDNS/HTTP description probe was hardware-tested: the original lab identity resolved in discovery and served local XML, but the SDK no-replay join still reported an empty master UUID. No receiver HTTP request was reported. This does not rule out a complete vendor discovery implementation; further variants are deferred in favor of native TX1 research.
+
+
+### Follow-up public implementation search
+
+A further search for WMRM/Linux sender implementations and the observed
+clock/control ports located public control clients, not a native software
+master. The [vendor Python SDK](https://github.com/Linkplay2020/wiim),
+[Home Assistant LinkPlay integration](https://www.home-assistant.io/integrations/linkplay),
+and [Arylic HTTP API](https://developer.arylic.com/httpapi/) cover device
+control and grouping. None of the reviewed descriptions establishes a
+supported third-party native sender. This is a bounded search result;
+no SDK availability or licensing conclusion follows from absence of a
+public download. The useful manufacturer request is for an authorized
+WMRM master SDK/interface for Linux x86-64, independent own identity,
+individual receiver streams, supported formats and synchronization.

@@ -34,3 +34,10 @@
   window comparison and same-master theater sessions with a single
   differing aligned block at offset 304. New fixture tests and existing
   automated tests pass; no further live playback or control writes.
+
+- Controlled-name follow-up: single-character substitutions change 30–37
+  of 64 bits in one TX1 candidate block; cross-length differences span
+  40 blocks. Public sender SDK still not located. Minimal metadata-only
+  discovery was negative for identity registration. Next controlled test:
+  same-model/same-name master contrast, no replay. 61 Python tests and
+  existing JS smoke test pass.

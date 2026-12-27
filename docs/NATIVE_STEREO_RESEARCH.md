@@ -731,3 +731,37 @@ are deferred in favor of understanding TX1 serialization/encoding
 and obtaining supported native sender documentation. The observed
 post-disconnect behavior again precludes treating disconnect as
 guaranteed ungroup.
+
+
+### Bit diffusion in the nine controlled name captures
+
+Extended the offline matrix with changed-block Hamming distances (counts of
+different bits, not byte values). Measured on the existing controlled captures:
+
+| Comparison | Changed aligned blocks | Different bits per changed block |
+| --- | ---: | --- |
+| A1/B, six-character single substitution | 1 (112) | 32/64 |
+| A1/C, six-character single substitution | 1 (112) | 32/64 |
+| B/C, six-character variants | 1 (112) | 30/64 |
+| D/F, eight-character single substitution | 1 (120) | 37/64 |
+| E/G, nine-character single substitution | 1 (120) | 30/64 |
+| A1/D, length change | 40 (120–432) | mean 31.15/64 |
+| D/E, length change | 40 (120–432) | mean 32.50/64 |
+
+In particular a fixed positional XOR mask or bit/byte permutation alone
+cannot explain a single-character substitution diffusing to more than eight
+output bits, assuming the rest of the input is unchanged. The observations
+are consistent with nonlinear block-local encoding, but do not identify
+a cipher, plaintext serialization, key, integrity scheme, or authentication.
+The large suffix difference across lengths is not proof of chaining.
+No new replay, device write, or key recovery was attempted.
+
+Next informative normal-hardware control: compare two same-model Pro units
+with the same display name, matching firmware/settings if possible, paired
+one at a time with the same spare receiver using WiiM Home. Capture an A/B/A
+sequence and restore the original names/topology afterward. This can separate
+some master-specific variation from name and model differences; remaining
+MAC, UUID, hardware, boot and device-specific fields are still confounded.
+Do not interpret a differing block as the UUID itself. Confirm mirrored
+traffic is visible for each master before collecting. No synthetic handshake
+or reference replay is needed for this comparison.

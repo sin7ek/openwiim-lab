@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from openwiim_lab.handshake_matrix import analyze
+from openwiim_lab.handshake_matrix import analyze, compare
 from test_control_trace import pcap, session
 from test_handshake_trace import record, MARKER
 
@@ -25,6 +25,15 @@ class HandshakeMatrixTest(unittest.TestCase):
         self.assertTrue(all(x["identical"] for x in pair[2:]))
         self.assertNotIn(MARKER.decode(),json.dumps(result))
         self.assertNotIn("192.168",json.dumps(result))
+
+    def test_bit_distances(self):
+        a = bytes(16)
+        b = b"\xff" * 8 + b"\x01" * 8
+        self.assertEqual(compare(a,b)["changed_block_bit_distances"],[64,8])
+        self.assertEqual(compare(a,b)["total_different_bits"],72)
+        self.assertEqual(compare(a,a)["changed_block_bit_distances"],[])
+        self.assertEqual(compare(a,a)["total_different_bits"],0)
+        self.assertNotIn("total_different_bits",compare(a,b[:8]))
 
     def test_different_sizes_and_receiver(self):
         rx = record(440)
