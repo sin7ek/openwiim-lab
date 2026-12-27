@@ -94,6 +94,8 @@ These research milestones are not release-version commitments.
 - [x] Implement optional metadata-only own-identity HTTP/mDNS probe (no control/audio, no vendor security claim).
 - [x] Hardware-test temporary lab-name advertisement: own instance and HTTP description visible; SDK no-replay join still empty master UUID, no receiver HTTP request reported. Minimal metadata route negative; defer further variations.
 - [x] M4b bit-distance comparison: one-character changes diffuse to 30–37 of 64 bits in one aligned block; length changes affect 40 blocks. No cipher identified.
+- [x] M4b offline protocol analyzer: width/phase sweep, cross-slot recurrence, entropy, bounded APK/XAPK indicator inventory; run on 16 captures and four DEX/17 ELF members.
+- [ ] M4b targeted static call-site review to distinguish WMRM crypto from other APK libraries; no cipher yet identified.
 - [ ] M4b same-model, same-name hardware master A/B/A contrast with matching settings and constant receiver; passive control capture only.
 - [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.

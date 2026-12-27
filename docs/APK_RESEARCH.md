@@ -106,3 +106,10 @@ appears related to jCIFS/SMB, not established WMRM behavior. The repeated
 eight-byte control block structure remains an observation, not verified
 encryption. Device-side WMRM negotiation may be implemented in firmware
 rather than the app. No proprietary binaries or code are published.
+
+### Static WMRM/crypto indicator follow-up
+
+See [protocol analyzer results](PROTOCOL_ANALYZER.md#static-apk-indicator-inventory)
+for bounded exact DEX string counts and native ASCII indicators. Co-occurrence
+of WMRM and DES in classes3.dex is confounded by jCIFS; no crypto call-site
+relationship to WMRM established.

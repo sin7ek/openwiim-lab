@@ -36,7 +36,8 @@ def compare(a, b):
             "total_different_bits": sum(distances)}
 
 
-def analyze(blobs):
+def collect_sessions(blobs):
+    """Internal private record collection shared by the offline analyzers."""
     sessions = []
     skipped = []
     count = 0
@@ -62,6 +63,11 @@ def analyze(blobs):
             sessions.append((label, r+t))
     if not count:
         raise ValueError("Supply 1–16 captures.")
+    return sessions, skipped
+
+
+def analyze(blobs):
+    sessions, skipped = collect_sessions(blobs)
     classes = []
     for i, (direction, index) in enumerate(SLOTS):
         groups = {}

@@ -245,3 +245,13 @@ the web analyzer.
 ```
 
 See [native stereo research](docs/NATIVE_STEREO_RESEARCH.md#8-reassembled-control-trace-follow-up--2026-12-27).
+
+### Offline protocol analyzer
+
+Sweep candidate block sizes/phases, count recurrence, entropy and optionally
+inventory fixed WMRM/crypto indicators in a local APK/XAPK. No live sender,
+key search, decryption or app execution. See [protocol analyzer research and usage](docs/PROTOCOL_ANALYZER.md).
+
+```bash
+python3 -m openwiim_lab.protocol_analyzer evidence/handshake-matrix/*.pcap
+```

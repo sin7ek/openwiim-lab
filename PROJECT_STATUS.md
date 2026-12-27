@@ -41,3 +41,10 @@
   discovery was negative for identity registration. Next controlled test:
   same-model/same-name master contrast, no replay. 61 Python tests and
   existing JS smoke test pass.
+
+- Protocol analyzer added: 16 private captures, 14 eligible sessions, nine
+  local TX1 difference spans of exactly eight bytes, eight cross-slot
+  recurrent 8-byte blocks (none at the tested 16/32-byte phases). Local
+  APK inventory finds WMRM/DES co-occurrence but jCIFS confounds the result;
+  no cipher identified. 68 Python tests and JS smoke test pass. See
+  [protocol analyzer](docs/PROTOCOL_ANALYZER.md).

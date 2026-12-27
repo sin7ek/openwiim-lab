@@ -765,3 +765,11 @@ MAC, UUID, hardware, boot and device-specific fields are still confounded.
 Do not interpret a differing block as the UUID itself. Confirm mirrored
 traffic is visible for each master before collecting. No synthetic handshake
 or reference replay is needed for this comparison.
+
+### Offline protocol analyzer follow-up
+
+See [protocol analyzer results](PROTOCOL_ANALYZER.md) for the phase sweep,
+cross-slot recurrence, descriptive entropy and fixed APK indicator inventory
+on the existing 16 captures and owner-provided app. These new structural
+measurements support investigating eight-byte encoding units but do not
+identify the cipher or produce an independent master identity.
