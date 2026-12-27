@@ -228,3 +228,62 @@ probe, receiver control capture, and original PCAPs. Their exact local
 paths, hashes, device identifiers, replay data and test commands are
 retained in a private research handoff, not in this public repository.
 No live code or new public API is shipped by this documentation update.
+
+## 8. Reassembled control trace follow-up — 2026-12-27
+
+A new standalone module (`python -m openwiim_lab.control_trace`) reuses the
+bounded classic Ethernet PCAP parser. It separates reused TCP tuples when
+a new receiver SYN is observed, handles sequence wrap, orders segments,
+deduplicates consistent overlaps, detects conflicting bytes, and never
+fills gaps. A missing SYN is explicitly labeled. It compares contiguous
+440-byte candidate windows without disclosing raw bytes, addresses,
+fingerprints or input filenames. A candidate window is not a decoded
+application record. The existing web analyzer remains unchanged.
+
+Seven original private captures were analyzed (11 observed TCP 25012
+sessions). The two stereo reference windows have captured SYNs in both
+directions, zero gaps and no overlaps. The Pro and Ultra receiver windows
+are identical; master windows share precisely the first 112 bytes (14/55
+aligned blocks), independently reproducing the earlier comparison.
+An additional master-only Ultra capture has a SYN-anchored outgoing
+window identical to the bidirectional stereo Ultra capture; the receiver
+window is unavailable, so no receiver identity comparison is implied.
+
+### New evidence: offset 304 in three same-master theater sessions
+
+Three previously collected owner captures (single spare, dual session,
+all-channel attempt) include receiver SYNs and both directions, with the
+same Ultra-to-spare receiver association. Their contemporaneous
+SearchGroup announcements each report the same ordered role list
+[10, 3, 13]. One duplicate 440-byte receiver segment in the dual capture
+is deduplicated without a conflicting overlap. All three comparison
+windows have no gaps.
+
+| Pair | Initial receiver window | Initial master window |
+| --- | --- | --- |
+| Single spare vs dual | 55/55 equal blocks | 54/55 equal blocks |
+| Single spare vs all-channel attempt | 54/55 equal blocks | 54/55 equal blocks |
+| Dual vs all-channel attempt | 54/55 equal blocks | 54/55 equal blocks |
+
+Every differing block in these six directions is at **byte offset 304**
+(the 39th eight-byte block; bytes 304–311 inclusive, zero-based).
+All other bytes in each corresponding direction's first 440-byte
+window agree. The first pair has an entirely identical receiver window
+yet the master changes that block. The third capture changes the same
+block in both directions. This makes the offset a focused candidate for
+a changing field, not evidence that it is the UUID, role, nonce, clock
+or other specific semantic. Identical role arrays make a simple
+role-list explanation insufficient. The theater-mode windows must not
+be conflated with the stereo-mode Pro/Ultra comparison.
+
+Next: controlled repeated same-master, same-receiver, same-profile
+captures while idle, then change one benign user-controlled setting at a
+time. Compare timestamp context and this block; retain full reference
+control records privately. No speculative field mutation or live replay
+required.
+
+Validation: seven new synthetic unit tests (wraparound, out-of-order
+and overlapping data, gaps/conflicts, mid-capture input, tuple reuse,
+redaction, near-match reporting and input bounds); 47 total Python tests
+passed, plus existing Node mock-DOM smoke test. The tool ran successfully
+on all seven original PCAPs offline. No hardware commands were issued.

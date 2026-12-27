@@ -231,3 +231,17 @@ sudo apt install liblc3-1
 ```
 
 The offline self-test tests two independent 200-byte, 48 kHz/10 ms mono frames with synthetic tones. The optional local capture mode reads up to 64 MiB/100,000 packets of classic Ethernet PCAP and reports aggregate decode status, half equality and activity without exporting audio or device identifiers. The largest research capture returned 65,118 accepted blocks and zero nonzero decoder statuses. This is strong codec evidence, not proof of actual receiver playback, channel assignment or protocol support. No live sender, decoding service, or firmware modification. Review codec licensing before distribution.
+
+### Offline native control trace
+
+Compare private classic Ethernet captures without exporting endpoints, raw
+payloads or fingerprints. The CLI reassembles observed TCP 25012 windows,
+checks gaps/conflicting retransmissions, and reports aggregate block
+comparisons. It does not decode record framing, touch hardware or change
+the web analyzer.
+
+```bash
+.venv/bin/python -m openwiim_lab.control_trace data/research/wiim-pro-stereo-control.pcap data/research/wiim-stereo-control-bidir.pcap
+```
+
+See [native stereo research](docs/NATIVE_STEREO_RESEARCH.md#8-reassembled-control-trace-follow-up--2026-12-27).

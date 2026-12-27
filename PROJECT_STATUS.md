@@ -28,3 +28,9 @@
   remains 0.4.4 and no native sender was integrated. Independent identity,
   independent receiver streams, sustained realtime playback, lossless and
   measured sync remain open. See [native stereo research](docs/NATIVE_STEREO_RESEARCH.md).
+
+- Native control trace CLI added (offline only): seven private captures,
+  11 observed TCP 25012 sessions, confirmed SYN-anchored Pro/Ultra first
+  window comparison and same-master theater sessions with a single
+  differing aligned block at offset 304. New fixture tests and existing
+  automated tests pass; no further live playback or control writes.

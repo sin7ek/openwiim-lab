@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased — research documentation (2026-12-27)
+## Unreleased — native control trace and research (2026-12-27)
+
+- Add an optional offline TCP 25012 control trace CLI with SYN-aware session separation, bounded reassembly, overlap/gap reporting and redacted first-window comparisons. No live sender or web-service change.
+- Reanalyze seven private captures: confirm the stereo Pro/Ultra differential and isolate an additional single differing eight-byte block at offset 304 in three same-master theater sessions.
 
 - Record repeatable, audibly confirmed native MP3 playback (tone and local-file stereo) via a private isolated software-master experiment.
 - Document Join API and SearchGroup no-replay controls, first-record master identity registration, and the differential Pro/Ultra control analysis.
