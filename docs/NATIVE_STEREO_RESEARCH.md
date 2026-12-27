@@ -494,3 +494,61 @@ identify a UUID field. The next step is private offline analysis of
 the original A1/A2/B/A3/C/D/E/F/G captures to compare complete candidate
 records, block recurrence and field-alignment hypotheses, rather than
 more speculative live changes. Do not publish original payloads.
+
+
+### Full private capture matrix — shared stereo control records
+
+The owner supplied all nine original controlled PCAPs. New offline CLI
+`python -m openwiim_lab.handshake_matrix` compares the first receiver
+and first four master marker-bounded candidates across up to 16 inputs.
+It groups exact byte equivalence and reports ordinal, length, and
+aligned differing offsets without exporting any raw bytes or fingerprints.
+All comparisons use SYN-anchored, gap-free prefixes and require subsequent
+markers, not a presumed final record length. Ordinal equality is not a
+decoded message type.
+
+Sixteen original PCAPs (nine controlled plus seven historical) yielded
+14 eligible sessions, 91 session pairs; six observed sessions lacked
+the required complete candidate windows and were skipped.
+
+| Candidate | Nine controlled Pro stereo captures | All eligible sessions |
+| --- | --- | --- |
+| RX1, 440 B | One exact class (9/9) | Four exact classes |
+| TX1, 440 B | Seven exact classes (three baseline/restored identical, six name contrasts) | Twelve exact classes |
+| TX2, 240/256 B | One exact class (9/9, 240 B) | Six exact classes |
+| TX3, 384/792 B | One exact class (9/9, 384 B) | Two exact classes (11 stereo, 3 theater) |
+| TX4, 168 B | One exact class (9/9) | Two exact classes (11 stereo, 3 theater) |
+
+In particular the first receiver candidate and master candidates 2–4
+are identical across all controlled name variants. Only master
+candidate 1 changes. The historical Pro and Ultra stereo references
+have exactly identical third and fourth candidates to the new idle
+Pro tests. The three historical Ultra theater sessions have an
+identical 792-byte third candidate and a 168-byte fourth candidate
+differing from the stereo fourth candidate at offset 152 only.
+This partitions the observed records by capture family, not a
+demonstration of codec negotiation or message semantics.
+
+The earlier Pro stereo reference and current original-name baseline
+differ only at master TX1 offset 296 and receiver RX1 offset 304.
+Their 240-byte TX2 differs throughout offsets 120–232 (15 aligned
+blocks); TX3 and TX4 are exact matches. The old and current tests
+were not controlled for state, so these changes do not identify
+volume, mode, playback, clock or identity subfields.
+
+An all-offset aligned-block equality search inside TX1 (suffix from
+112) finds only three matches between the six- and eight-character
+baseline variants (offset pairs 112/112, 168/224, 312/336). The
+eight- and nine-character variants share only 112/112 within that
+suffix. This further rules out simple whole-block relayout and
+remains compatible with length-dependent serialization, but no
+particular transform is established.
+
+Next: concentrate on the first master candidate and supported
+vendor SDK/firmware documentation; no need to regenerate known
+stereo records 3/4 in order to analyze identity. Their reuse in a
+new session with an independent identity has not been validated.
+Do not infer a key, UUID location, plaintext or generic sender.
+The nine private raw captures remain outside Git. Four new matrix
+unit tests, 56 total Python tests and the existing JS smoke test
+passed. No network commands were issued by the implementation.

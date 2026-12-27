@@ -85,7 +85,8 @@ These research milestones are not release-version commitments.
 - [x] M4b position/length contrast: six-character name edits affect only offset 112; eight/nine-character extensions preserve first 120 bytes but change all aligned blocks thereafter.
 - [x] M4b shifted alignment check: no suffix matches at ±8/±16 or zero shift for longer names; first marker-bounded candidate remains 440 bytes in all five captures.
 - [x] M4b same-length 8/9-character contrasts: only offset 120 changes at each fixed length, all cross-length pairs differ from 120 onwards.
-- [ ] M4b private offline full-record analysis of controlled capture matrix; establish serialization/identity semantics without speculative live mutation.
+- [x] M4b private offline full-record matrix: 16 captures, 14 eligible sessions, 91 pairs; TX2–4 invariant across nine name variants, TX3/4 exact stereo/theater families.
+- [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
 - [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.
 - [ ] M5: bounded continuous realtime streaming, teardown and recovery.
