@@ -9,7 +9,7 @@ import urllib.request
 import urllib.error
 from http.server import HTTPServer
 from xml.etree import ElementTree as ET
-from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, route_hint, read_only_route, command_hint, soap_hint, subnet_peers, NS
+from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, route_hint, read_only_route, command_hint, soap_hint, subnet_peers, control_scpd, CONTROL_ACTION, CONTROL_PATH, SCPD_PATH, SOAP_NS, RENDER_NS, NS
 
 LAB_ID="A05300000000000000000001"
 
@@ -147,3 +147,30 @@ class IdentityAdvertisementTest(unittest.TestCase):
         for value in ("0.0.0.0/0", "192.168.0.0/16", "192.168.2.0/24", "192.168.1.140/24"):
             with self.assertRaises(ValueError):
                 subnet_peers(value, local)
+
+    def test_control_device_info_read_only(self):
+        status = app_status("OpenSurround-Lab", LAB_ID, "02:00:00:00:00:01", "127.0.0.1")
+        desc = description("OpenSurround-Lab", LAB_ID, True)
+        self.assertIn(CONTROL_PATH.encode(), desc)
+        self.assertEqual(ET.fromstring(control_scpd()).findtext(".//{*}action/{*}name"), "GetControlDeviceInfo")
+        request = (f'<s:Envelope xmlns:s="{SOAP_NS}"><s:Body><u:GetControlDeviceInfo xmlns:u="{RENDER_NS}"><InstanceID>0</InstanceID></u:GetControlDeviceInfo></s:Body></s:Envelope>').encode()
+        with HTTPServer(("127.0.0.1",0), handler_factory(desc, {"127.0.0.1"}, "127.0.0.1", status)) as srv:
+            worker = threading.Thread(target=srv.serve_forever, daemon=True)
+            worker.start()
+            base = f"http://127.0.0.1:{srv.server_port}"
+            try:
+                with urllib.request.urlopen(base+SCPD_PATH, timeout=2) as response:
+                    self.assertEqual(response.read(), control_scpd())
+                req = urllib.request.Request(base+CONTROL_PATH, data=request, headers={"SOAPAction": '"'+CONTROL_ACTION+'"'})
+                with urllib.request.urlopen(req, timeout=2) as response:
+                    xml = ET.fromstring(response.read())
+                    self.assertEqual(json.loads(xml.findtext(".//Status"))["uuid"], LAB_ID)
+                    self.assertEqual(json.loads(xml.findtext(".//SlaveList"))["slaves"], 0)
+                    self.assertEqual(xml.findtext(".//CurrentMute"), "1")
+                for bad in (request.replace(b">0<", b">1<"), b"<!DOCTYPE x>"+request, request.replace(b"GetControlDeviceInfo", b"SetVolume")):
+                    with self.assertRaises(urllib.error.HTTPError) as err:
+                        urllib.request.urlopen(urllib.request.Request(base+CONTROL_PATH, data=bad, headers={"SOAPAction": CONTROL_ACTION}), timeout=2)
+                    self.assertEqual(err.exception.code, 400)
+            finally:
+                srv.shutdown()
+                worker.join(timeout=3)

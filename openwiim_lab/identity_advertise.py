@@ -1,7 +1,7 @@
 """Experimental own-identity HTTP description and optional mDNS advertisement.
 
-Metadata and optional read-only app discovery status: no UPnP control,
-HTTPS API, WMRM or audio implementation.
+Metadata and optional read-only discovery status / one UPnP SOAP getter.
+No device-changing control, HTTPS API, WMRM or audio implementation.
 """
 import argparse
 import ipaddress
@@ -17,6 +17,23 @@ from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as ET
 
 NS = "urn:schemas-upnp-org:device-1-0"
+SOAP_NS = "http://schemas.xmlsoap.org/soap/envelope/"
+RENDER_NS = "urn:schemas-upnp-org:service:RenderingControl:1"
+CONTROL_ACTION = RENDER_NS + "#GetControlDeviceInfo"
+CONTROL_PATH = "/upnp/control/rendercontrol1"
+SCPD_PATH = "/upnp/rendercontrolSCPD.xml"
+CONTROL_FIELDS = (
+    ("MultiType", "MultiRoomType", "ui4"),
+    ("PlayMode", "PlayMode", "ui4"),
+    ("Router", "Router", "string"),
+    ("Ssid", "Ssid", "string"),
+    ("SlaveMask", "SlaveMask", "ui4"),
+    ("CurrentVolume", "Volume", "ui2"),
+    ("CurrentMute", "Mute", "boolean"),
+    ("CurrentChannel", "Channel", "ui4"),
+    ("SlaveList", "SlaveList", "string"),
+    ("Status", "Status", "string"),
+)
 ID_RE = re.compile(r"[0-9A-Fa-f]{24}")
 MAC_RE = re.compile(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
 INTERFACE_RE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
@@ -28,7 +45,7 @@ def udn(lab_id):
     return "uuid:" + str(uuid.UUID(hex=lab_id + lab_id[:8])).upper()
 
 
-def description(name, lab_id):
+def description(name, lab_id, app_probe=False):
     if not 1 <= len(name) <= 48 or name.startswith("-") or any(ord(c) < 32 for c in name):
         raise ValueError("Use a nonempty display name of at most 48 characters.")
     identifier = udn(lab_id)
@@ -49,6 +66,16 @@ def description(name, lab_id):
     }
     for k, v in fields.items():
         ET.SubElement(device, f"{{{NS}}}{k}").text = v
+    if app_probe:
+        services = ET.SubElement(device, f"{{{NS}}}serviceList")
+        service = ET.SubElement(services, f"{{{NS}}}service")
+        for key, value in {
+            "serviceType": RENDER_NS,
+            "serviceId": "urn:upnp-org:serviceId:RenderingControl",
+            "SCPDURL": SCPD_PATH, "controlURL": CONTROL_PATH,
+            "eventSubURL": "",
+        }.items():
+            ET.SubElement(service, f"{{{NS}}}{key}").text = value
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
@@ -76,6 +103,63 @@ def app_status(name, lab_id, mac, local):
             "slaves": 0, "group_type": -1, "surround": 0,
         },
     }
+
+
+def control_scpd():
+    root = ET.Element("scpd", {"xmlns": "urn:schemas-upnp-org:service-1-0"})
+    spec = ET.SubElement(root, "specVersion")
+    ET.SubElement(spec, "major").text = "1"
+    ET.SubElement(spec, "minor").text = "0"
+    action = ET.SubElement(ET.SubElement(root, "actionList"), "action")
+    ET.SubElement(action, "name").text = "GetControlDeviceInfo"
+    args = ET.SubElement(action, "argumentList")
+    table = ET.SubElement(root, "serviceStateTable")
+    for name, state, dtype, direction in (
+        ("InstanceID", "A_ARG_TYPE_InstanceID", "ui4", "in"),
+        *((n, s, t, "out") for n, s, t in CONTROL_FIELDS),
+    ):
+        arg = ET.SubElement(args, "argument")
+        ET.SubElement(arg, "name").text = name
+        ET.SubElement(arg, "direction").text = direction
+        ET.SubElement(arg, "relatedStateVariable").text = state
+        var = ET.SubElement(table, "stateVariable", {"sendEvents": "no"})
+        ET.SubElement(var, "name").text = state
+        ET.SubElement(var, "dataType").text = dtype
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def valid_control_request(data):
+    if b"<!" in data or b"\x00" in data:
+        return False
+    try:
+        root = ET.fromstring(data)
+    except (ET.ParseError, ValueError):
+        return False
+    if root.tag != f"{{{SOAP_NS}}}Envelope":
+        return False
+    bodies = root.findall(f"{{{SOAP_NS}}}Body")
+    if len(bodies) != 1 or len(bodies[0]) != 1:
+        return False
+    action = bodies[0][0]
+    if action.tag != f"{{{RENDER_NS}}}GetControlDeviceInfo" or len(action) != 1:
+        return False
+    arg = action[0]
+    return (arg.tag in ("InstanceID", f"{{{RENDER_NS}}}InstanceID")
+            and len(arg) == 0 and (arg.text or "").strip() == "0")
+
+
+def control_response(statuses):
+    ET.register_namespace("s", SOAP_NS)
+    ET.register_namespace("u", RENDER_NS)
+    root = ET.Element(f"{{{SOAP_NS}}}Envelope", {f"{{{SOAP_NS}}}encodingStyle": "http://schemas.xmlsoap.org/soap/encoding/"})
+    action = ET.SubElement(ET.SubElement(root, f"{{{SOAP_NS}}}Body"), f"{{{RENDER_NS}}}GetControlDeviceInfoResponse")
+    player = statuses["/httpapi.asp?command=getPlayerStatus"]
+    values = ("1", player["mode"], "", "", "0", player["vol"], player["mute"], "0",
+              json.dumps(statuses["/httpapi.asp?command=multiroom:getSlaveList"]),
+              json.dumps(statuses["/httpapi.asp?command=getStatusEx"]))
+    for (name, _, _), value in zip(CONTROL_FIELDS, values):
+        ET.SubElement(action, name).text = value
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 class BoundedHTTPServer(ThreadingHTTPServer):
@@ -206,6 +290,8 @@ def handler_factory(body, allowed, receiver, statuses=None, authorized_peers=Non
             key = read_only_route(self.path, statuses)
             if key == "/description.xml":
                 content, kind = body, "application/xml; charset=utf-8"
+            elif statuses and parsed_target(self.path)[0] == SCPD_PATH:
+                content, kind = control_scpd(), "application/xml; charset=utf-8"
             elif key in statuses:
                 content = json.dumps(statuses[key]).encode("utf-8")
                 kind = "application/json; charset=utf-8"
@@ -230,7 +316,26 @@ def handler_factory(body, allowed, receiver, statuses=None, authorized_peers=Non
             if self.client_address[0] not in allowed:
                 self.send_error(403)
                 return
-            self.send_error(501, "Probe does not execute SOAP actions")
+            if (not statuses or self.path != CONTROL_PATH
+                    or self.headers.get("SOAPAction", "").strip().strip('"') != CONTROL_ACTION):
+                self.send_error(501, "Probe supports only GetControlDeviceInfo")
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 4096 or self.headers.get("Transfer-Encoding"):
+                    raise ValueError("Invalid request size")
+                data = self.rfile.read(size)
+                if len(data) != size or not valid_control_request(data):
+                    raise ValueError("Invalid read-only request")
+            except (OSError, ValueError):
+                self.send_error(400)
+                return
+            content = control_response(statuses)
+            self.send_response(200)
+            self.send_header("Content-Type", 'text/xml; charset="utf-8"')
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
 
         def report(self, event, code=None):
             # Only authorized app-probe peers get a bounded path hint; never query values or headers.
@@ -304,7 +409,7 @@ def main():
             raise ValueError("Use an unprivileged TCP port.")
         if not INTERFACE_RE.fullmatch(args.interface):
             raise ValueError("Invalid interface name.")
-        body = description(args.name,args.id)
+        body = description(args.name,args.id,args.app_probe)
         mac = Path("/sys/class/net",args.interface,"address").read_text().strip()
         cmd = advertisement(args.name,args.id,mac,str(uuid.uuid4()),args.port)
         statuses = app_status(args.name, args.id, mac, local) if args.app_probe else {}
