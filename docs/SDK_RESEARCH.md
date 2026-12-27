@@ -219,3 +219,40 @@ and device-list visibility. A lack of replies may mean unsupported ST,
 no IPv4 search on that interface, or multicast delivery problems. A
 reply alone does not establish app acceptance. Socket behavior on the
 target NUC and Android acceptance remain to be tested.
+
+### Android differential results
+
+The observed SSDP requests targeted WFADevice, InternetGatewayDevice,
+MediaServer, and ContentDirectory, not an advertised renderer target.
+No SSDP replies were expected for those searches. A subsequent capture
+of TCP destination ports 443 and 59152 contained 4,505 packets with no
+IPv6 packets observed. The authorized Android phone sent 179 packets to
+the reference Pro on 443 and 53 on 59152 (including 14 and 4 initial SYN
+packets respectively); no packets from that phone to the lab IP on
+either port were observed. Another LAN peer contacted the lab on both
+ports. These are capture observations, not proof of an Android rejection
+rule or absence of all network traffic.
+
+Both legacy Audio Pro A10 MkII devices temporarily appeared offline
+under their UUIDs in Android. The NUC could not connect to their ports
+80 or 443, but HTTP on 59152 returned a 404 for the HTTP API route.
+Their UPnP descriptions and read-only GetControlDeviceInfo SOAP calls
+on 59152 succeeded and returned their correct names, WMRM 4.2 and
+security_version 3.0. The Arylic S50 Pro (WMRM 4.2) and WiiM Mini
+(WMRM 4.3) also returned valid descriptions and SOAP status.
+This establishes a working alternative metadata path, not the cause
+of Android's offline display.
+
+Static references in the supplied Android APK show _linkplay._tcp,
+Android NsdManager.resolveService, a DNS-SD resolution callback
+reading uuid/security/bootid (empty defaults in that callback), a
+subsequent DNS record query, GetControlDeviceInfo and getStatusEx.
+Other routines distinguish http, https, https 2.0 and https 3.0.
+No dynamic execution or proof of a mandatory TLS advertisement follows.
+Do not claim a vendor security capability not implemented by the lab.
+
+Independent native WMRM integration remains the priority. The extracted
+legacy library exports wmrm_config, wmrm_update, wmrm_get_slave_list,
+wmrm_has_slaves, wmrm_join_group and sound functions; signatures,
+callback contract and own-identity behavior still require validation
+in network-isolated emulation before any live grouping test.
