@@ -256,3 +256,16 @@ legacy library exports wmrm_config, wmrm_update, wmrm_get_slave_list,
 wmrm_has_slaves, wmrm_join_group and sound functions; signatures,
 callback contract and own-identity behavior still require validation
 in network-isolated emulation before any live grouping test.
+
+### Legacy master configuration discovery
+
+The owner supplied MIPS disassembly of wmrm_config. Static address
+resolution against the privately extracted matching ELF maps its
+comparison operands to max_bitrate, min_bitrate, max_send_bitrate,
+max_cache, skew_high_threshold, skew_low_threshold, compress_algrithom
+(original spelling), mp3mono, mp3, pcm, alac, opus, realtime_leadtime,
+and leadtime. This proves these identifiers are referenced by the
+configuration routine; it does not yet establish argument types,
+valid ranges, units, actual codec support, receiver compatibility,
+or latency/synchronization performance. No live call, vendor keys,
+firmware or binary contents are included.
