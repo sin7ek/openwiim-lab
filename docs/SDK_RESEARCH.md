@@ -323,3 +323,22 @@ handling. A legacy awsota host reference exists, but its opaque path
 is omitted. No evidence yet ties the /prod/ota/check route to the
 device OTA hostname or establishes required parameters, authorization
 or firmware URL. No credentials were extracted, guessed or reused.
+
+A single read-only root GET with projectId set to the own device's
+reported project label (WiiM_Pro_with_gc4a) returned the same code
+"-1" and missing-identifier message. The project label is therefore
+not sufficient for that request; whether the GET parameters were
+parsed, another identifier is required, or the method differs is
+unknown.
+
+The Android BackupOTA implementation has static method references to
+CheckFWResp result getters for projectId, domain, imgList, version,
+releaseDate, release notes, upgradeWay and newOta; image getters
+include fileName, fileSize, imgHash, imgName, imgVersion, uri and
+downloadCode. A download-related method references both the returned
+URI and downloadCode getter and adds a header. This suggests an
+official manifest-based download flow with server-provided download
+metadata, not a basis for guessing a URL or access code. No valid
+manifest or firmware was received. Continue via normally authorized
+update traffic or a vendor-provided research copy; keep the native
+WMRM library work independent.
