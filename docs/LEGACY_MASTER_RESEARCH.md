@@ -117,3 +117,10 @@ HTTPS handshake failed in the prior probe. The reported security
 version 2.0 and Wi-Fi authentication/encryption fields are separate
 metadata and do not identify the TCP 25012 control encoding.
 No identifiers, addresses or device-specific secrets published.
+
+## Firmware follow-up
+
+Owner-supplied matching-version A31 archive contains native WMRM code.
+Static TCP SendMsg/RecvMsg wrapper call references establish Triple DES
+ECB in the legacy command layer. See [A31 firmware research](A31_FIRMWARE_RESEARCH.md)
+for evidence and limitations; the capture itself remains undecoded.

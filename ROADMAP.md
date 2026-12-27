@@ -41,7 +41,8 @@
 - [x] Identify the observed media codec with strong offline evidence (LC3plus HR, 48 kHz, 10 ms, two 200-byte blocks)
 - [ ] Verify device codec negotiation and clock/session semantics without speculative writes
 - [ ] Measure acoustic delay and independently routed channel playback
-- [ ] Investigate publicly available, authorized firmware images; no firmware modification
+- [x] Inspect owner-supplied legacy A31 firmware offline; no firmware modification. See [A31 firmware research](docs/A31_FIRMWARE_RESEARCH.md).
+- [x] Identify legacy native WMRM TCP command cipher call references (3DES-ECB); current WiiM usage and captured record semantics not verified.
 - [x] Isolated native stereo sender proof on a spare Mini using a recorded reference handshake (MP3/TCP; not LC3plus/UDP).
 - [ ] Establish generic sender support and integration after independent identity and timing validation
 
@@ -98,7 +99,7 @@ These research milestones are not release-version commitments.
 - [x] M4b bounded static APK call-site review: 211,091 defined methods, 56 group-indicator roots, no direct crypto reference, explicit join-to-OkHttp path; Blowfish/TEA literals in Bouncy Castle. No cipher identified.
 - [ ] M4b prioritize supported WMRM sender documentation or authorized device-side firmware source investigation; static APK references favor a control-client role.
 - [x] M4b legacy Arylic master interoperability with WiiM Mini: 432-byte first master candidate, distinct directional marker, repeated sessions and clock framing; no plaintext evidence.
-- [ ] M4b legacy master same-length name A/B/A comparison and firmware metadata; independent-marker analyzer available.
+- [ ] M4b legacy master same-length name A/B/A comparison (firmware metadata already recorded); independent-marker analyzer available.
 - [ ] M4b same-model, same-name hardware master A/B/A contrast with matching settings and constant receiver; passive control capture only.
 - [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.

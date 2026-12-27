@@ -63,3 +63,9 @@
   No plaintext or media stream established in this capture. Independent
   marker mode and 76 Python tests/JS smoke test pass. See [legacy master
   research](docs/LEGACY_MASTER_RESEARCH.md).
+
+- A31 firmware follow-up: two CRC-consistent SquashFS rootfs images;
+  native libwmrm and wmrmplayer identified. Static WMRM TCP send/receive
+  calls reference 3DES-ECB wrappers. Current WiiM cipher, record semantics,
+  native independent identity and playback remain unverified. See
+  [A31 firmware research](docs/A31_FIRMWARE_RESEARCH.md). Documentation only.

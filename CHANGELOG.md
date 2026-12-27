@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Document owner-supplied legacy A31 firmware inspection: two CRC-consistent rootfs images, native WMRM components and static TCP command send/receive references to Triple DES ECB wrappers. No captured-record decryption, firmware redistribution, live changes or current WiiM cipher verification.
+
 - Add opt-in independent directional marker mode to handshake_trace and redacted first-candidate comparisons across unequal lengths and same-capture sessions. Document measured Arylic/Mini interoperability and 432-byte master candidate. No cipher or native sender identified.
 
 - Add bounded offline DEX cross-reference CLI with instruction-boundary parsing, group/crypto/HTTP/JNI and fixed port-constant indicators, three-edge reference paths, and synthetic tests. APK research verifies group manager HTTP path; no WMRM cipher or sender identified.
