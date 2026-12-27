@@ -189,3 +189,33 @@ not isolate it from the other simultaneous description changes.
 Android visibility, selection, settings, grouping, playback and
 native WMRM integration are not established by this screenshot.
 The screenshot is kept private. No vendor identity was copied.
+
+## Android SSDP differential experiment
+
+Owner capture shows the Android phone sending multicast SSDP searches and
+_linkplay._tcp mDNS queries; both legacy Audio Pro speakers continued
+advertising during a temporary disappearance and later returned.
+No causal connection to the lab probe is established. The capture is private.
+
+Keep the existing identity_advertise --advertise --app-probe HTTP/mDNS
+server running with the phone explicitly authorized. Run separately:
+
+```sh
+python3 -u -m openwiim_lab.ssdp_identity \
+  --bind "$LAB_IP" --phone "$PHONE_IP" --id "$LAB_ID" --seconds 120
+```
+
+Use the same lab IP, ID and HTTP port as the existing probe. The responder
+only answers standard IPv4 multicast M-SEARCH from the one authorized
+phone, advertises its own root, UUID, MediaRenderer and RenderingControl
+targets, and points to the existing HTTP description. It sends unicast
+responses from an ephemeral UDP source port; no NOTIFY, security claims,
+vendor identity, state changes or playback. Runtime and replies are
+bounded. The advertised cache lifetime is 30 seconds.
+
+Compare Android discovery with the responder off and on; close/reopen
+the app in both conditions. Record SSDP reply and HTTP/SOAP route logs
+and device-list visibility. A lack of replies may mean unsupported ST,
+no IPv4 search on that interface, or multicast delivery problems. A
+reply alone does not establish app acceptance. Socket behavior on the
+target NUC and Android acceptance remain to be tested.

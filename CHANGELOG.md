@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Add independent, opt-in IPv4 SSDP discovery experiment for the own-identity read-only HTTP probe, restricted to one client with bounded runtime and responses. Android discovery traffic includes SSDP and mDNS; visibility is still unverified. Sixteen focused identity tests pass.
+
 - Owner screenshot confirms OpenSurround-Lab listed in Windows WiiM Home after read-only GetControlDeviceInfo discovery implementation. No selection, grouping, playback or Android visibility verified.
 
 - Windows client observed requesting GetControlDeviceInfo. Add opt-in minimal RenderingControl service description and strictly validated read-only SOAP getter returning synthetic standalone status and empty group membership under the lab identity. No eventing or device-changing actions, no copied reference identifiers. Eleven focused tests pass; app acceptance pending.
