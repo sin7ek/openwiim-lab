@@ -666,3 +666,40 @@ using read-only HTTP/HTTPS description requests before making a
 temporary own-identity advertisement. SRV/TXT metadata alone is not
 proof of what protocol the port implements, and does not establish
 that WMRM receivers use mDNS for master identity registration.
+
+
+### HTTP description endpoint and temporary own-identity probe
+
+The owner's Mini answered plain HTTP GET /description.xml at the
+mDNS-advertised port 59152. An HTTPS attempt timed out. XML describes
+a UPnP MediaRenderer with friendlyName, manufacturer, model, UDN,
+short uuid, and AVTransport/ConnectionManager/RenderingControl plus
+vendor-specific services. The short 24-hex ID and 32-hex UDN agree
+with the suffix rule observed in DNS-SD. The DNS-SD security TXT
+does not prove TLS on the description port.
+
+Added optional `python -m openwiim_lab.identity_advertise` for a
+temporary original identity only: explicit local IPv4 bind,
+GET/HEAD /description.xml, own generated UDN, actual local interface
+MAC for optional Avahi publication, unique boot ID, and original
+display name. The HTTP probe accepts only requests from the explicit
+receiver and local validation address; it does not implement any UPnP
+control service, HTTPS API, speaker function or audio. The advertised
+service is a metadata-only lab marker, not a fully compatible WiiM
+player. It intentionally omits the vendor HTTPS security capability
+rather than falsely advertising it. Avahi may advertise on multiple
+local interfaces according to its configuration; stop publication
+with Ctrl+C after the test. No actual device MAC/UUID copied.
+
+Run on the NUC with its own unused lab ID and spare receiver
+addresses, verify the local description and mDNS instance, then
+run the existing SDK no-replay/no-playback probe with the reference
+master isolated. The only experimental variable is the additional
+metadata advertisement/endpoint. Watch for receiver HTTP requests
+and master_uuid changes. Negative result is limited to this minimal
+metadata probe; it does not rule out a more complete discovery
+implementation. No device commands were executed here. Four new
+tests, including loopback HTTP GET, rejection of extra paths and
+POST, UDN and Avahi metadata, pass; 60 total Python tests and the
+existing JS smoke test pass. Actual LAN advertisement and receiver
+response still need hardware verification.

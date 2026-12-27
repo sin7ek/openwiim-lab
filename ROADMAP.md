@@ -90,7 +90,9 @@ These research milestones are not release-version commitments.
 - [x] M4b paired current-signature no-replay SDK and ordinary JoinGroupMaster: 70/71 clock responses, empty master UUID in both; SDK standalone at post-disconnect checkpoint.
 - [x] M4b filtered discovery observation: no extra receiver-initiated TCP to NUC during SDK no-replay join; receiver advertises its own _linkplay._tcp mDNS and other services.
 - [x] M4b resolve Linkplay DNS-SD schema on eight devices: SRV 59152, bootid/upnp/security/MAC/uuid TXT, name as service instance.
-- [ ] M4b verify service at advertised port, then optional original lab-name mDNS advertisement test; no evidence of direct name lookup in prior probe.
+- [x] M4b verify plain HTTP /description.xml at advertised port 59152; contains friendlyName and both UDN and short ID.
+- [x] Implement optional metadata-only own-identity HTTP/mDNS probe (no control/audio, no vendor security claim).
+- [ ] Hardware-test temporary lab-name advertisement plus existing SDK no-replay join; observe receiver HTTP requests and UUID.
 - [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
 - [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.
