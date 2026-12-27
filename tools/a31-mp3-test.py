@@ -38,13 +38,15 @@ def patch(data):
     return data[:RESET] + bytes(4) + data[RESET+4:]
 
 
-def make_pcm(path, tone_dbfs=-26):
+def make_pcm(path, tone_dbfs=-26, sample_rate=RATE):
+    if sample_rate not in (44100, 48000):
+        raise ValueError('unsupported sample rate')
     if tone_dbfs not in (-26, -18, -12):
         raise ValueError('unsupported diagnostic level')
     peak = round(32767 * 10 ** (tone_dbfs / 20))
     out = array.array("h")
-    for i in range(RATE * SECONDS):
-        t = i / RATE
+    for i in range(sample_rate * SECONDS):
+        t = i / sample_rate
         fade = min(1.0, t * 10, (SECONDS - t) * 10)
         # Non-musical stereo diagnostic sine tones, bounded peak.
         amp = peak * fade
@@ -61,7 +63,11 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def assembly(text, bitrate, master_volume=5):
+def assembly(text, bitrate, master_volume=5, sample_rate=RATE):
+    if sample_rate not in (44100, 48000):
+        raise ValueError('unsupported sample rate')
+    text = replace_once(text, '    li $t0,176400', f'    li $t0,{sample_rate * 4}')
+    text = replace_once(text, '    .word 1,2,44100,2,0,0', f'    .word 1,2,{sample_rate},2,0,0')
     if not 0 <= master_volume <= 100:
         raise ValueError('unsupported master volume')
     text = replace_once(text, '    .org node+204\n    .word 5', f'    .org node+204\n    .word {master_volume}')
@@ -147,9 +153,11 @@ def run(args, work, root, src):
     master_volume = current_volume if args.master_volume is None else args.master_volume
     # No explicit volume API writes; group negotiation advertises this volume.
     asm = work / "test.S"
-    asm.write_text(assembly((src / "wmrm-pcm-clocked.S").read_text(), args.bitrate, master_volume))
-    make_pcm(work / "test.pcm", args.tone_dbfs)
-    print(f'Diagnostic peak {args.tone_dbfs} dBFS; advertised master volume {master_volume}%', flush=True)
+    asm.write_text(assembly((src / "wmrm-pcm-clocked.S").read_text(), args.bitrate, master_volume, args.sample_rate))
+    bridge_source = work / 'virtual-clock.c'
+    bridge_source.write_text(replace_once((src / 'wmrm-virtual-clock-bridge.c').read_text(), '#define RATE 44100U', f'#define RATE {args.sample_rate}U'))
+    make_pcm(work / "test.pcm", args.tone_dbfs, args.sample_rate)
+    print(f'Diagnostic peak {args.tone_dbfs} dBFS; sample rate {args.sample_rate} Hz; requested bitrate {args.bitrate} kbps; advertised master volume {master_volume}%', flush=True)
     guestlib = root / "system/workdir/lib"
     syslib = root / "lib"
     exe = work / "probe"
@@ -161,7 +169,7 @@ def run(args, work, root, src):
         f"-Wl,-rpath-link,{syslib}", "-Wl,--no-as-needed",
         f"-L{guestlib}", f"-L{syslib}", f'-DLAB_MASTER_IP="{master}"',
         f"-DLAB_MASTER_IP_LE={int.from_bytes(master.packed,'little')}",
-        str(asm), str(src / "wmrm-virtual-clock-bridge.c"),
+        str(asm), str(bridge_source),
         "-l:libwmrm.so", "-l:libcrypto.so.1.1", "-l:libpthread.so.0",
         "-l:librt.so.0", "-l:libdl.so.0", "-l:libc.so.0", "-lgcc",
         "-o", str(exe)], cwd=work, check=True)
@@ -243,6 +251,7 @@ def main():
     parser.add_argument("--receiver")
     parser.add_argument("--receiver-name", default="Buiten")
     parser.add_argument("--bitrate", type=int, choices=[128, 320], default=128)
+    parser.add_argument("--sample-rate", type=int, choices=[44100, 48000], default=44100)
     parser.add_argument("--tone-dbfs", type=int, choices=[-26, -18, -12], default=-26)
     parser.add_argument("--master-volume", type=int, choices=range(101), metavar="0..100", default=None, help="override advertised group volume (default: receiver current volume)")
     parser.add_argument("--run", action="store_true", help="explicitly permit private LAN join/playback")
