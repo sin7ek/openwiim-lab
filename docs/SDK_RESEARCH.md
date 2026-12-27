@@ -83,11 +83,45 @@ was captured. Thus this is a negative observation for visible topology
 activation under the tested conditions, not proof that Spotify failed
 to deliver audio or that the alias cannot activate a group.
 
-Next: correlate confirmed user-initiated selection and playback with
-getPlayerStatus, getnamegrouplist.current_group_id and getSlaveList,
-including a known supported group as a positive control. A matched display name is not a unique identifier or proof
-of active profile selection. A subsequent test of the experimental
-profiles must verify actual channel assignments and acoustic outputs.
+### Profile switching during Spotify playback — follow-up monitor
+
+The owner supplied a follow-up read-only monitor log collected in the
+context of the requested Spotify destination-switching test. The Ultra
+reported mode 31, status play, advancing curpos and a Spotify source.
+The two saved profile IDs (redacted here as A/B) switched A → B → A → B.
+The active theater topology changed from two followers (roles 10 and 3)
+to three (roles 10, 3 and 13), back to two, then to three again. The same
+spare Mini was added twice with group_channel 13 and channel 0.
+The existing center and surround assignments persisted.
+
+| Relative sample time | Saved profile | Active roles | Playback |
+| --- | --- | --- | --- |
+| 0 s | A | 10, 3 | play |
+| 5 s | B | 10, 3, 13 | play |
+| 15 s | A | 10, 3 | play |
+| 25 s | B | 10, 3 | play |
+| 27 s | B | 10, 3, 13 | play |
+| 32 s | B | 10, 3, 13 | pause |
+| 35–40 s | B | 10, 3, 13 | stop |
+
+During the observed play samples, curpos advanced from 120909 to 150540
+without resetting; offset_pts remained 27986. Neither uninterrupted
+acoustic playback nor independent height audio is established by these
+fields. At the second A-to-B switch, the saved profile ID changed before
+the active topology was observed to change, illustrating why a
+read-after-write/selection check must poll both separately. The queries
+are sequential, not atomic; the approximately two-second sample interval
+does not measure exact convergence latency. The group persisted after
+pause/stop. The earlier standalone observation is retained as a distinct
+test, not erased by this positive follow-up.
+
+Active role-13 topology switching while the Ultra reports Spotify
+playback is verified twice by the API log. Exact operator selection
+sequence and exclusive use of the Spotify picker in this follow-up
+remain to be confirmed; no direct alias-ID linkage or acoustic
+verification is inferred from the log alone. Next: confirm the selection
+route and optionally compare the group names to the current profile
+IDs locally; then measure actual receiver output separately.
 
 ## SDK availability and candidate sources
 

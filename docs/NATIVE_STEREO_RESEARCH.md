@@ -295,8 +295,10 @@ Connect device picker. A local read-only ZeroConf getInfo query to the
 Ultra's mDNS-advertised endpoint confirmed one standalone alias and six
 saved-group aliases, including the three Lab-created experimental profiles.
 All six group alias names match the saved profile API (four type 3,
-two type 0). Direct identifier equality was not demonstrated; field
-presence, actual activation and independent height playback remain
+two type 0). Direct identifier equality was not demonstrated. A later API monitor
+confirmed two role-13 additions during device-reported Spotify playback,
+with saved profile changes and one asynchronous topology transition.
+Exact picker selection sequence and independent height playback remain
 unverified. Historical Linkplay A31 documentation references
 SDK offerings; a public current native WMRM transport SDK was not located.
 See [SDK research](SDK_RESEARCH.md) for sources, sanitized results and the next correlation test.
