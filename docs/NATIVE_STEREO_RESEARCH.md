@@ -647,3 +647,22 @@ Next optional constrained test: resolve the observed _linkplay._tcp
 service schema, consider an explicitly original lab-name announcement
 without claiming vendor identity, and repeat no-replay join. Avoid
 speculative hidden fields or live encrypted record mutations.
+
+
+### Linkplay DNS-SD identity schema
+
+A read-only owner LAN browse of _linkplay._tcp resolved eight distinct
+physical devices (duplicate IPv4/IPv6 browse entries for each).
+All announce SRV port 59152, with display name as the service instance.
+TXT keys: bootid, upnp, security, MAC, uuid. All report upnp=1.0.0;
+seven report security=https 3.0, one https 2.0. The UPnP-style UDNs
+are formatted as uuid: plus a hyphenated 32-hex value, consistent
+with the 24-hex Linkplay ID followed by its first eight hex characters
+in the previously identified devices. Exact device IDs, MACs, boot IDs
+and names are private. This supplies a concrete schema for an original
+lab identity, rather than copying another device's identifiers.
+Next: verify what service is actually served on the advertised port
+using read-only HTTP/HTTPS description requests before making a
+temporary own-identity advertisement. SRV/TXT metadata alone is not
+proof of what protocol the port implements, and does not establish
+that WMRM receivers use mDNS for master identity registration.
