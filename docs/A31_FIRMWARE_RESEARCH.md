@@ -134,3 +134,13 @@ media negotiation remains open. No external receiver, handshake or
 audio was sent; the network namespace remained isolated. The raw
 trace remains private. Next: independent loopback client tests and
 callback ABI validation before any physical receiver test.
+
+## Independent loopback clock client
+
+The owner ran a native Python client in the same isolated namespace as
+WMRM. Three newly generated 32-byte clock requests returned valid
+sequence, type and timestamp echoes with nonzero server timestamp.
+Round trips 6.971, 0.345 and 0.449 ms; master exited 0. A receive/send
+error was logged when the client closed; shutdown completed. This is
+loopback protocol validation, not acoustic latency or drift measurement.
+No external device was contacted.
