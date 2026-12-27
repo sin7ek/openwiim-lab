@@ -306,3 +306,20 @@ consistent with incomplete observation, subject to clock alignment.
 The OTA hostname is directly observed, but whether it is the metadata
 endpoint or the binary download host, its protocol, URL path and
 response remain unknown. No firmware or private tokens were recovered.
+
+The owner resolved the OTA hostname to an AWS ELB hostname with
+api/prd labels in eu-west-1. Port 80 connection failed and HTTPS
+HEAD on the root returned HTTP/2 200. The owner then supplied a JSON
+response with code "-1", message "appId or projectId not null",
+an empty content field and newOta "no". HTTP 200 therefore does
+not establish API success. The request ID is omitted.
+
+Static string and reference inspection of the supplied Android APK
+found /prod/ota/check and /prod/ota/betaList referenced from a cloud
+route mapping, plus getReleaseNote, joinBeta and removeBeta route
+strings on cloud-api.linkplay.com; ota-app.linkplay.com is referenced
+by an Android BackupOTA firmware-version check and also app update
+handling. A legacy awsota host reference exists, but its opaque path
+is omitted. No evidence yet ties the /prod/ota/check route to the
+device OTA hostname or establishes required parameters, authorization
+or firmware URL. No credentials were extracted, guessed or reused.
