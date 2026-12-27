@@ -564,3 +564,34 @@ It does not establish a native sender or bypass the need for the opaque
 control exchange. A no-replay, no-audio test using the lab's own unused
 identifier and the existing isolation/safety checks is the next
 focused hardware experiment; no new device calls made here.
+
+
+### Explicit UUID JoinGroup — first isolated no-replay probe
+
+The operator tested the SDK-derived follower-side JoinGroup command
+with the NUC address and the lab's own identifier. The Mini began
+standalone, API returned OK, TCP 24012 and 25012 connected and 440
+receiver control bytes arrived. After join the Mini reported group=1,
+NUC master IP and empty master_uuid. The existing expected-signature
+guard rejected the initial control bytes and stopped the experiment
+after one clock response, without sending any control records or audio.
+The receiver was standalone again after disconnect. No independent
+identity was registered at the observed snapshots.
+
+Private offline comparison against the supplied captures is significant:
+the newly observed RX1 SHA-256 exactly matches the first receiver
+window of **all nine** controlled Pro-to-Mini captures, not the older
+Pro and Ultra stereo reference windows. The previously measured
+difference between old and current RX1 is one aligned block at offset
+304. Thus the signature difference is not unique to SDK JoinGroup;
+it is an already-observed receiver state class. The exact fingerprints
+remain private. The guard was correct to stop; it must not be changed
+in any replay-capable script to allow old reference records against
+the new receiver signature.
+
+Next: create separate explicitly no-replay/no-playback probe copies
+allowing only the current measured receiver signature. Compare ordinary
+JoinGroupMaster and SDK JoinGroup with identical wait conditions,
+and inspect the reported UUID before/during/after disconnect. The first
+SDK result does not prove that the UUID will remain blank after a longer
+control wait, nor does it demonstrate independent UUID registration.
