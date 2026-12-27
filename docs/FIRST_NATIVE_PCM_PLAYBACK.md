@@ -37,7 +37,7 @@ The earlier WiiM Mini WMRM 4.3 subversion 7 test produced pops/short beeps, not 
 
 ## Preserve the exact working local artifacts
 
-The working executable is `evidence/firmware/wmrm-pcm-bridge` on the NUC. The exact local assembly/C inputs and embedded PCM file are not in this public repository; do not overwrite the working executable when testing gain or a different receiver. Keep a private local snapshot, including the actual C/assembly sources, build commands, exact input, and executable hashes:
+The working executable is `evidence/firmware/wmrm-pcm-bridge` on the NUC. The original assembly/C sources were recovered from the owner's private archive after the initial report; see [recovered source and build instructions](../research/native-pcm-milestone/README.md). The assembly IP is parameterized in the public copy. The embedded PCM and original executable are not in this public repository; do not overwrite the working executable when testing gain or a different receiver. Keep a private local snapshot, including the actual C/assembly sources, build commands, exact input, and executable hashes:
 
 ```sh
 cd ~/openwiim-lab/evidence/firmware
@@ -89,4 +89,4 @@ Use a dedicated test receiver and isolated lab LAN; the wrapper shares the host 
 3. Compare the older WMRM 4.2 receiver and the newer 4.3 Mini, using the same clock, PCM, volume and source, and record a new trace for the successful Arylic session.
 4. Quantify sync between receivers and then investigate channel-selective delivery for OpenSurround. A successful stereo multiroom stream does not yet demonstrate independent surround channels.
 
-This note records observed behavior and owner listening reports. It does not contain the exact working source files from the NUC, or an audio-level/sync measurement. No vendor firmware or music is distributed here.
+This note records observed behavior and owner listening reports. The exact working source files are preserved in the private source archive, and the recovered public source baseline is linked above. Audio-level/sync measurements remain outstanding. No vendor firmware or music is distributed here.
