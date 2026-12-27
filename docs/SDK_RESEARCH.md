@@ -65,10 +65,15 @@ for all seven aliases; it required a non-null alias.id and group_id,
 so the result cannot distinguish absent fields from unequal identifiers.
 No direct ID correspondence was demonstrated.
 
-Next: inspect only alias field names and identifier presence/types
-without exposing identifier values, and separately observe actual WiiM
-topology before and after a user-initiated low-volume Spotify alias
-selection. A matched display name is not a unique identifier or proof
+A follow-up schema-only query confirmed that every alias has exactly
+three fields: name, id and isGroup, all non-null JSON strings. Every id
+is exactly one character long, including the standalone alias. This
+supports a compact endpoint-local selector hypothesis, but actual values,
+uniqueness, stability and relation to stored-profile IDs remain untested.
+
+Next: check the short alias selectors and profile-ID presence/type, and
+separately observe actual WiiM topology before and after a user-initiated
+low-volume Spotify alias selection. A matched display name is not a unique identifier or proof
 of active profile selection. A subsequent test of the experimental
 profiles must verify actual channel assignments and acoustic outputs.
 
