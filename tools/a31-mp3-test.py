@@ -63,10 +63,31 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def assembly(text, bitrate, master_volume=5, sample_rate=RATE):
+def assembly(text, bitrate, master_volume=5, sample_rate=RATE, pacing='relative'):
     if sample_rate not in (44100, 48000):
         raise ValueError('unsupported sample rate')
-    text = replace_once(text, '    li $t0,176400', f'    li $t0,{sample_rate * 4}')
+    if pacing == 'absolute':
+        text = replace_once(text, '''    li $t0,1000000
+    multu $v0,$t0
+    mflo $t1
+    li $t0,176400
+    divu $t1,$t0
+    mflo $a0
+
+    lw $25,%call16(usleep)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)''', '''    move $a0,$v0
+    lw $25,%call16(lab_pace)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)
+    bltz $v0,failed
+    nop''')
+    elif pacing == 'relative':
+        text = replace_once(text, '    li $t0,176400', f'    li $t0,{sample_rate * 4}')
+    else:
+        raise ValueError('unsupported pacing mode')
     text = replace_once(text, '    .word 1,2,44100,2,0,0', f'    .word 1,2,{sample_rate},2,0,0')
     if not 0 <= master_volume <= 100:
         raise ValueError('unsupported master volume')
@@ -139,6 +160,36 @@ def preflight(ip, name):
     return volume
 
 
+
+# Append to the generated virtual-clock C source, not the baseline file.
+ABSOLUTE_PACER = r'''
+/* Sample-count deadline pacing, using the same monotonic clock as renderer.
+ * Start after the first successful write. Account for time spent in later
+ * writes and scheduler delays instead of adding a relative sleep each time.
+ */
+int lab_pace(unsigned bytes)
+{
+    static int started;
+    static struct timespec origin;
+    static unsigned long long frames;
+    struct timespec now;
+    if ((bytes & 3) || clock_gettime(1, &now) != 0) return -1;
+    if (!started) { origin = now; started = 1; }
+    frames += bytes / 4;
+    unsigned long long due_us = frames * 1000000ULL / RATE;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        if (clock_gettime(1, &now) != 0) return -1;
+        long long elapsed = ((long long)now.tv_sec - origin.tv_sec) * 1000000LL
+                          + ((long long)now.tv_nsec - origin.tv_nsec) / 1000LL;
+        if (elapsed < 0) return -1;
+        if ((unsigned long long)elapsed >= due_us) return 0;
+        unsigned long long left = due_us - (unsigned long long)elapsed;
+        usleep(left > 20000 ? 20000U : (unsigned)left);
+    }
+    return -1;
+}
+'''
+
 def run(args, work, root, src):
     master = ipaddress.IPv4Address(args.master)
     target = ipaddress.IPv4Address(args.receiver)
@@ -153,11 +204,14 @@ def run(args, work, root, src):
     master_volume = current_volume if args.master_volume is None else args.master_volume
     # No explicit volume API writes; group negotiation advertises this volume.
     asm = work / "test.S"
-    asm.write_text(assembly((src / "wmrm-pcm-clocked.S").read_text(), args.bitrate, master_volume, args.sample_rate))
+    asm.write_text(assembly((src / "wmrm-pcm-clocked.S").read_text(), args.bitrate, master_volume, args.sample_rate, args.pacing))
     bridge_source = work / 'virtual-clock.c'
-    bridge_source.write_text(replace_once((src / 'wmrm-virtual-clock-bridge.c').read_text(), '#define RATE 44100U', f'#define RATE {args.sample_rate}U'))
+    bridge_text = replace_once((src / 'wmrm-virtual-clock-bridge.c').read_text(), '#define RATE 44100U', f'#define RATE {args.sample_rate}U')
+    if args.pacing == 'absolute':
+        bridge_text += ABSOLUTE_PACER
+    bridge_source.write_text(bridge_text)
     make_pcm(work / "test.pcm", args.tone_dbfs, args.sample_rate)
-    print(f'Diagnostic peak {args.tone_dbfs} dBFS; sample rate {args.sample_rate} Hz; requested bitrate {args.bitrate} kbps; advertised master volume {master_volume}%', flush=True)
+    print(f'Diagnostic peak {args.tone_dbfs} dBFS; sample rate {args.sample_rate} Hz; requested bitrate {args.bitrate} kbps; pacing {args.pacing}; advertised master volume {master_volume}%', flush=True)
     guestlib = root / "system/workdir/lib"
     syslib = root / "lib"
     exe = work / "probe"
@@ -252,6 +306,7 @@ def main():
     parser.add_argument("--receiver-name", default="Buiten")
     parser.add_argument("--bitrate", type=int, choices=[128, 320], default=128)
     parser.add_argument("--sample-rate", type=int, choices=[44100, 48000], default=44100)
+    parser.add_argument("--pacing", choices=["relative", "absolute"], default="relative", help="experimental sample-count monotonic deadlines")
     parser.add_argument("--tone-dbfs", type=int, choices=[-26, -18, -12], default=-26)
     parser.add_argument("--master-volume", type=int, choices=range(101), metavar="0..100", default=None, help="override advertised group volume (default: receiver current volume)")
     parser.add_argument("--run", action="store_true", help="explicitly permit private LAN join/playback")
