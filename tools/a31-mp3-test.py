@@ -38,13 +38,16 @@ def patch(data):
     return data[:RESET] + bytes(4) + data[RESET+4:]
 
 
-def make_pcm(path):
+def make_pcm(path, tone_dbfs=-26):
+    if tone_dbfs not in (-26, -18, -12):
+        raise ValueError('unsupported diagnostic level')
+    peak = round(32767 * 10 ** (tone_dbfs / 20))
     out = array.array("h")
     for i in range(RATE * SECONDS):
         t = i / RATE
         fade = min(1.0, t * 10, (SECONDS - t) * 10)
-        # Non-musical stereo diagnostic sine tones, -26 dBFS peak.
-        amp = 1642 * fade
+        # Non-musical stereo diagnostic sine tones, bounded peak.
+        amp = peak * fade
         out.extend((round(amp * math.sin(2*math.pi*440*t)),
                     round(amp * math.sin(2*math.pi*660*t))))
     if sys.byteorder != "little":
@@ -58,7 +61,10 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def assembly(text, bitrate):
+def assembly(text, bitrate, master_volume=5):
+    if not 0 <= master_volume <= 100:
+        raise ValueError('unsupported master volume')
+    text = replace_once(text, '    .org node+204\n    .word 5', f'    .org node+204\n    .word {master_volume}')
     text = replace_once(text, '.asciz "pcm"', '.asciz "mp3"')
     text = replace_once(text, '    la $a0,pcm_params',
         '''    la $a0,bitrate_key
@@ -120,9 +126,11 @@ def preflight(ip, name):
         raise RuntimeError("Unexpected DeviceName; verify receiver IP and name")
     if str(s.get("group")) != "0" or p.get("status") != "stop":
         raise RuntimeError("Receiver must be standalone and stopped")
-    if not 0 <= int(p["vol"]) <= 20 or str(p.get("mute")) != "0":
-        raise RuntimeError("Set receiver volume to 5–20%, unmute, keep amplifier low")
-    print("Preflight PASS: named receiver standalone, stopped, low volume", flush=True)
+    volume = int(p["vol"])
+    if not 0 <= volume <= 100 or str(p.get("mute")) != "0":
+        raise RuntimeError("Receiver muted or invalid volume; set volume manually and unmute")
+    print(f"Preflight PASS: named receiver standalone, stopped, volume={volume}%", flush=True)
+    return volume
 
 
 def run(args, work, root, src):
@@ -135,11 +143,13 @@ def run(args, work, root, src):
     missing = [k for k,v in paths.items() if not v]
     if missing:
         raise RuntimeError("Missing NUC tools: " + ", ".join(missing))
-    preflight(str(target), args.receiver_name)
-    # No automatic changes to persistent group profiles or volume.
+    current_volume = preflight(str(target), args.receiver_name)
+    master_volume = current_volume if args.master_volume is None else args.master_volume
+    # No explicit volume API writes; group negotiation advertises this volume.
     asm = work / "test.S"
-    asm.write_text(assembly((src / "wmrm-pcm-clocked.S").read_text(), args.bitrate))
-    make_pcm(work / "test.pcm")
+    asm.write_text(assembly((src / "wmrm-pcm-clocked.S").read_text(), args.bitrate, master_volume))
+    make_pcm(work / "test.pcm", args.tone_dbfs)
+    print(f'Diagnostic peak {args.tone_dbfs} dBFS; advertised master volume {master_volume}%', flush=True)
     guestlib = root / "system/workdir/lib"
     syslib = root / "lib"
     exe = work / "probe"
@@ -192,12 +202,20 @@ def run(args, work, root, src):
         if not ready.wait(8):
             raise RuntimeError("Master init not observed; no join sent")
         time.sleep(2)
-        preflight(str(target), args.receiver_name)
+        latest_volume = preflight(str(target), args.receiver_name)
+        if args.master_volume is None and latest_volume != current_volume:
+            raise RuntimeError("Receiver volume changed during build; rerun to match the new volume")
         if proc.poll() is not None:
             raise RuntimeError("Master exited before join")
         response = api(str(target), f"ConnectMasterAp:JoinGroupMaster:eth{master}:wifi0.0.0.0")
         joined = True
         print("JOIN response:", response[:100], flush=True)
+        time.sleep(4)
+        try:
+            player = json.loads(api(str(target), "getPlayerStatusEx"))
+            print("RECEIVER DURING TEST:", json.dumps({k: player.get(k) for k in ("status", "vol", "mute")}), flush=True)
+        except Exception as exc:
+            print("RECEIVER STATUS POLL FAILED:", type(exc).__name__, flush=True)
         rc = proc.wait(timeout=65)
         thread.join(timeout=3)
         print("MASTER EXIT:", rc)
@@ -225,6 +243,8 @@ def main():
     parser.add_argument("--receiver")
     parser.add_argument("--receiver-name", default="Buiten")
     parser.add_argument("--bitrate", type=int, choices=[128, 320], default=128)
+    parser.add_argument("--tone-dbfs", type=int, choices=[-26, -18, -12], default=-26)
+    parser.add_argument("--master-volume", type=int, choices=range(101), metavar="0..100", default=None, help="override advertised group volume (default: receiver current volume)")
     parser.add_argument("--run", action="store_true", help="explicitly permit private LAN join/playback")
     parser.add_argument("--control", action="store_true", help="use unmodified temporary library with same MP3 setting")
     args = parser.parse_args()
