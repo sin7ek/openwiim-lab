@@ -595,3 +595,32 @@ JoinGroupMaster and SDK JoinGroup with identical wait conditions,
 and inspect the reported UUID before/during/after disconnect. The first
 SDK result does not prove that the UUID will remain blank after a longer
 control wait, nor does it demonstrate independent UUID registration.
+
+
+### Paired current-signature no-replay probes
+
+The owner repeated both JoinGroupMaster and SDK explicit-UUID JoinGroup
+with the current verified RX1 signature in isolated no-replay/no-playback
+copies. Both API calls succeeded, both clock/control TCP connections
+opened, both received the same 440-byte RX1 and no master control
+records or audio frames were sent. Clock replies were 71 and 70
+respectively. Both gave group=1, NUC master IP, empty master_uuid
+through the pre-disconnect checkpoint and no audio TCP session.
+After disconnect, ordinary JoinGroupMaster still reported grouped at
+the sampled checkpoint, whereas SDK JoinGroup reported standalone.
+This is one comparison, not a general cleanup guarantee. No independent
+UUID registration was demonstrated by the SDK command alone.
+
+Follow-up on a literal display-name announcement: the observed
+SearchGroup JSON in four original captures contains exactly the fields
+WMRM, uuid, IP, version, eth, slavelist and channels, not a name field.
+The known controlled names were not found in TX1 as ASCII, UTF-16LE,
+UTF-16BE or ASCII hex (upper/lower) in seven available name variants.
+An older stereo capture also includes a master-initiated TCP request
+to the follower's UPnP /description.xml at port 49152. This is the
+opposite direction to a follower retrieving a software master name;
+it does not establish that the receiver reads a master's UPnP description.
+Next: passively observe all relevant traffic between the NUC and spare
+receiver during one no-replay join, including any discovery requests;
+evaluate a standard own-identity UPnP description only if justified.
+No undocumented name argument or speculative control writes tested.

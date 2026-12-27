@@ -87,7 +87,8 @@ These research milestones are not release-version commitments.
 - [x] M4b same-length 8/9-character contrasts: only offset 120 changes at each fixed length, all cross-length pairs differ from 120 onwards.
 - [x] M4b private offline full-record matrix: 16 captures, 14 eligible sessions, 91 pairs; TX2–4 invariant across nine name variants, TX3/4 exact stereo/theater families.
 - [x] M4b first SDK explicit-IP/UUID JoinGroup probe: OK and clock/control connections, UUID empty, original guard stops on current RX1 signature (matches all nine controlled captures); no control/audio sent.
-- [ ] M4b compare longer no-replay SDK and ordinary JoinGroupMaster with current known signature and replay/playback disabled explicitly; verify UUID before/during/after disconnect.
+- [x] M4b paired current-signature no-replay SDK and ordinary JoinGroupMaster: 70/71 clock responses, empty master UUID in both; SDK standalone at post-disconnect checkpoint.
+- [ ] M4b inspect discovery/UPnP identity queries during no-replay join; observed SearchGroup has no name field, known names not plaintext in TX1.
 - [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
 - [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.
