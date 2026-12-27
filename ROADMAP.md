@@ -80,7 +80,8 @@ These research milestones are not release-version commitments.
 - [x] M4a: isolate identity registration to first 440-byte outbound record; no-replay Join API and SearchGroup controls verified.
 - [x] M4b offline baseline: SYN-aware TCP 25012 window comparisons, including a one-block difference at offset 304 across three same-master theater sessions.
 - [x] M4b candidate framing: common eight-byte marker across five SYN-anchored bidirectional sessions; recover Pro stereo candidate record sizes and distinguish Ultra stereo/theater sequences.
-- [ ] M4b controlled capture matrix: repeated identical joins, temporary display-name contrast and restore; establish whether identity-bearing first record and offset 304 change reproducibly.
+- [x] M4b controlled A1/A2 baseline: two fresh Pro-to-Mini idle joins; both initial 440-byte windows identical in each direction (55/55 blocks), no gaps or overlaps.
+- [ ] M4b temporary equal-length display-name contrast and restore (B/A3); determine whether identity-bearing first window and offset 304 change reproducibly.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
 - [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.
 - [ ] M5: bounded continuous realtime streaming, teardown and recovery.

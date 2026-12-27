@@ -370,3 +370,27 @@ short-prefix markers, missing SYNs, mismatched shared prefix, unaligned
 occurrence, tail handling, marker bounds and gaps. All 52 Python tests
 and existing JS mock-DOM smoke test pass; seven private PCAPs processed
 offline. No device commands were issued by this implementation.
+
+
+### Controlled A1/A2 same-master baseline
+
+The owner restored authorized bidirectional hardware mirroring on the
+bridge's Pro-facing port to the NUC monitor port; both ingress and
+egress filters reported hardware offload. Two fresh, idle Pro-to-Mini
+joins produced one bidirectional SYN-anchored TCP 25012 session each.
+Both had zero gaps, zero overlap and zero conflicting bytes. The entire
+initial 440-byte receiver windows are identical, and all 440 bytes
+(55/55 aligned blocks) of the master windows are identical. In particular
+offset 304 did not change. Both received 608 contiguous application bytes;
+master prefixes were 1912 and 2080 bytes, with the latter containing
+one additional 168-byte TCP payload segment. A2's candidate framing
+begins 440, 240, 384, 168; neither test used playback. Both sessions
+eventually observed TCP reset; A2 also observed one FIN direction.
+This establishes deterministic initial windows across these two
+controlled joins, not the absence of authentication, challenge or nonce
+elsewhere in the protocol, or a decoded master identity.
+
+Next: temporarily change the master display name by one character while
+keeping its length unchanged, capture B, then restore and capture A3.
+Compare both directions and all initial windows, regardless of whether
+receiver windows remain equal. No live control mutation is required.
