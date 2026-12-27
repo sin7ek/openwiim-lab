@@ -292,3 +292,17 @@ the observation window, via an uncaptured path, or via a cached/app-side
 check follows. Hardware offload or capture placement may limit visibility.
 The private PCAP is not committed; no TLS decryption or impersonation
 was attempted.
+
+### OTA DNS observation
+
+The owner then supplied local resolver query logs for the wired test
+Pro. On 2026-12-27 (Europe/Amsterdam), the device queried
+wiimhome-ota-gva.linkplay.com (A at 14:53:57, AAAA at 14:54:18).
+The previous PCAP timestamps correspond to 14:54:35–14:58:36 in that
+time zone, so both OTA DNS queries predate the capture. The resolver
+log additionally shows a cloud telemetry-related hostname query
+during the PCAP interval that is absent from the capture; this is
+consistent with incomplete observation, subject to clock alignment.
+The OTA hostname is directly observed, but whether it is the metadata
+endpoint or the binary download host, its protocol, URL path and
+response remain unknown. No firmware or private tokens were recovered.
