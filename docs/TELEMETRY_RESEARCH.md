@@ -10,7 +10,7 @@ The Mini used for the OpenSurround PCM experiment reported zero slave underruns 
 
 The Ultra export contains 650 records, including 638 systemState, 8 bootup, 3 exception and 1 OTA. 512 snapshots report a master role, 124 standalone and 2 slave.
 
-495 master snapshots have `group_type=3`, with these observed mappings:
+488 master snapshots have `group_type=3`, with these observed mappings:
 
 | Receiver role from owner configuration | channel | group_channel |
 |---|---:|---:|
@@ -18,7 +18,7 @@ The Ultra export contains 650 records, including 638 systemState, 8 bootup, 3 ex
 | Surround stereo pair | 0 | 10 |
 | Additional stereo receiver | 0 | 13 |
 
-The extra receiver alternates between two physical Mini receivers in the owner's experiments. The role assignment is supported by the owner configuration and repeated group snapshots, not a decoded protocol enum. In the 495 home-theater snapshots, 200 have `surround=0` and 295 have `surround=1`; the channel assignments remain stable. Both states occur while playing or stopped, so the exact meaning of this flag is not established.
+The extra receiver alternates between two physical Mini receivers in the owner's experiments. The role assignment is supported by the owner configuration and repeated group snapshots, not a decoded protocol enum. In the 488 home-theater snapshots, 193 have `surround=0` and 295 have `surround=1`; the channel assignments remain stable. Both states occur while playing or stopped, so the exact meaning of this flag is not established.
 
 Other observed group types: 0 (16 snapshots), 1 (3), -1 (5). In a mixed group containing a WMRM 4.2 receiver, group_type=-1 and group_channel is absent. This is correlation, not an established compatibility rule.
 
