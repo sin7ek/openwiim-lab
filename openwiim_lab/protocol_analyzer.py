@@ -192,7 +192,7 @@ def native_inventory(data):
                                         if (n:=sum(1 for _ in p.finditer(data)))}}
 
 
-def apk_inventory(path):
+def apk_inventory(path, *, dex_reader=dex_inventory, native_reader=native_inventory):
     if Path(path).stat().st_size > MAX_CONTAINER:
         raise ValueError("APK/XAPK exceeds input limit.")
     expanded = selected = 0
@@ -222,10 +222,10 @@ def apk_inventory(path):
                     scan(inner,f"{label}/apk_{idx}",False)
             elif re.fullmatch(r"classes(?:[0-9]+)?\.dex",name):
                 result.append({"archive":label,"member":name,"kind":"dex",
-                               **dex_inventory(read(z,m,MAX_MEMBER))})
-            elif re.fullmatch(r"lib/[A-Za-z0-9_-]+/[A-Za-z0-9_.+-]+\.so",name):
+                               **dex_reader(read(z,m,MAX_MEMBER))})
+            elif native_reader is not None and re.fullmatch(r"lib/[A-Za-z0-9_-]+/[A-Za-z0-9_.+-]+\.so",name):
                 result.append({"archive":label,"member":name,"kind":"elf",
-                               **native_inventory(read(z,m,MAX_MEMBER))})
+                               **native_reader(read(z,m,MAX_MEMBER))})
     with zipfile.ZipFile(path) as z:
         scan(z,"input",True)
     return {"members":result,"limitations":[

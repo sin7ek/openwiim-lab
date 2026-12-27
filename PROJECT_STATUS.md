@@ -48,3 +48,10 @@
   APK inventory finds WMRM/DES co-occurrence but jCIFS confounds the result;
   no cipher identified. 68 Python tests and JS smoke test pass. See
   [protocol analyzer](docs/PROTOCOL_ANALYZER.md).
+
+- APK cross-reference follow-up: 211,091 definitions and 597,845 static
+  caller–target edges. Group join references OkHttp, no direct selected
+  crypto calls in 56 group-indicator methods, sole short crypto path
+  via device-property PSK processing. Blowfish and TEA/XTEA literal
+  methods in Bouncy Castle. No fixed native port constants found.
+  74 Python tests and JS smoke test pass. See [APK xref research](docs/APK_XREF_RESEARCH.md).

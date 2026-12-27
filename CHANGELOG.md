@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Add bounded offline DEX cross-reference CLI with instruction-boundary parsing, group/crypto/HTTP/JNI and fixed port-constant indicators, three-edge reference paths, and synthetic tests. APK research verifies group manager HTTP path; no WMRM cipher or sender identified.
+
 - Add offline protocol_analyzer CLI: deduplicated width/phase sweep, entropy and cross-slot recurrence, plus optional bounded DEX/ELF indicator inventory of private APK/XAPK. Seven new synthetic tests; no key search, live network traffic or cipher identification.
 
 - Extend offline handshake matrix with per-changed-block bit distances and total differences; document controlled name diffusion and proposed same-model contrast. No cipher or native sender identified.

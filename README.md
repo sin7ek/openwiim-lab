@@ -255,3 +255,12 @@ key search, decryption or app execution. See [protocol analyzer research and usa
 ```bash
 python3 -m openwiim_lab.protocol_analyzer evidence/handshake-matrix/*.pcap
 ```
+
+### Offline APK cross-reference analysis
+
+```bash
+python3 -m openwiim_lab.dex_xref /path/to/WiiM-Home.xapk
+```
+
+See [APK method-reference research](docs/APK_XREF_RESEARCH.md). Static
+DEX references only, no APK execution, keys, or network activity.

@@ -113,3 +113,10 @@ SDK remains a separate priority.
 
 Seven synthetic tests added (68 total Python tests and existing JS
 smoke test passed). No network activity needed to run the analyzers.
+
+### Follow-up: instruction-boundary cross-references
+
+The proposed targeted APK call-site review has been run. See
+[APK cross-reference research](APK_XREF_RESEARCH.md) for the actual
+static method and transport results, which narrow the earlier crypto
+string co-occurrence hypothesis.

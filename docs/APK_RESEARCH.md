@@ -113,3 +113,11 @@ See [protocol analyzer results](PROTOCOL_ANALYZER.md#static-apk-indicator-invent
 for bounded exact DEX string counts and native ASCII indicators. Co-occurrence
 of WMRM and DES in classes3.dex is confounded by jCIFS; no crypto call-site
 relationship to WMRM established.
+
+### Method-reference follow-up
+
+[Static DEX cross-reference research](APK_XREF_RESEARCH.md) identifies
+an explicit join-to-OkHttp path, no direct selected crypto reference
+in group-indicator methods, and a sole short crypto path through
+PSK property processing. The app control-client hypothesis is strengthened;
+no cipher or native sender identified.
