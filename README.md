@@ -264,3 +264,11 @@ python3 -m openwiim_lab.dex_xref /path/to/WiiM-Home.xapk
 
 See [APK method-reference research](docs/APK_XREF_RESEARCH.md). Static
 DEX references only, no APK execution, keys, or network activity.
+
+Legacy master captures with different receiver/master initial markers:
+
+```bash
+python3 -m openwiim_lab.handshake_trace --independent-markers evidence/legacy-master/arylic-mini.pcap evidence/handshake-matrix/A1.pcap
+```
+
+See [legacy master research](docs/LEGACY_MASTER_RESEARCH.md).

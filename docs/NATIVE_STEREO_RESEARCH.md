@@ -773,3 +773,11 @@ cross-slot recurrence, descriptive entropy and fixed APK indicator inventory
 on the existing 16 captures and owner-provided app. These new structural
 measurements support investigating eight-byte encoding units but do not
 identify the cipher or produce an independent master identity.
+
+### Legacy master interoperability follow-up
+
+[Legacy master research](LEGACY_MASTER_RESEARCH.md) confirms normal Arylic
+master/Mini grouping with the same clock/control ports, independent
+marker families, and a 432-byte first master candidate. Two sessions
+have identical initial bytes. No readable handshake or audio test in
+this capture; independent identity remains unresolved.

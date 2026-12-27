@@ -120,3 +120,10 @@ The proposed targeted APK call-site review has been run. See
 [APK cross-reference research](APK_XREF_RESEARCH.md) for the actual
 static method and transport results, which narrow the earlier crypto
 string co-occurrence hypothesis.
+
+### Legacy master directional markers
+
+The Arylic capture does not meet the matrix's shared-initial-prefix
+assumption. Use the separate opt-in independent-marker handshake trace
+mode as described in [legacy master research](LEGACY_MASTER_RESEARCH.md).
+Do not treat its exclusion from the original matrix as invalid traffic.

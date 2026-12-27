@@ -55,3 +55,11 @@
   via device-property PSK processing. Blowfish and TEA/XTEA literal
   methods in Bouncy Castle. No fixed native port constants found.
   74 Python tests and JS smoke test pass. See [APK xref research](docs/APK_XREF_RESEARCH.md).
+
+- Legacy Arylic master successfully grouped with the WiiM Mini via normal
+  hardware operation. Two clock sessions match the observed framing (173
+  exchanges); TX1 is 432 bytes with a different marker, while RX1 differs
+  from a historical Ultra theater capture only at aligned offset 304.
+  No plaintext or media stream established in this capture. Independent
+  marker mode and 76 Python tests/JS smoke test pass. See [legacy master
+  research](docs/LEGACY_MASTER_RESEARCH.md).

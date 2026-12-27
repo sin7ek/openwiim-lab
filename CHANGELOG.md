@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Add opt-in independent directional marker mode to handshake_trace and redacted first-candidate comparisons across unequal lengths and same-capture sessions. Document measured Arylic/Mini interoperability and 432-byte master candidate. No cipher or native sender identified.
+
 - Add bounded offline DEX cross-reference CLI with instruction-boundary parsing, group/crypto/HTTP/JNI and fixed port-constant indicators, three-edge reference paths, and synthetic tests. APK research verifies group manager HTTP path; no WMRM cipher or sender identified.
 
 - Add offline protocol_analyzer CLI: deduplicated width/phase sweep, entropy and cross-slot recurrence, plus optional bounded DEX/ELF indicator inventory of private APK/XAPK. Seven new synthetic tests; no key search, live network traffic or cipher identification.

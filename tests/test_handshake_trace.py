@@ -43,6 +43,29 @@ class HandshakeTraceTest(unittest.TestCase):
         self.assertEqual(analyze([pcap(session(record(440), b"X"*440))])["captures"][0]["sessions"][0]["status"],
                          "no_shared_initial_32byte_prefix")
 
+    def test_independent_markers_and_lengths(self):
+        rx = record(440)+record(168)
+        tx1 = record(440)+record(240)
+        tx2 = (b"OTHER!!!"+b"Z"*24+b"b"*400)+(b"OTHER!!!"+b"Z"*24+b"c"*224)
+        result=analyze([pcap(session(rx,tx1)),pcap(session(rx,tx2))],
+                       independent_markers=True)
+        self.assertEqual(result["eligible_sessions"],2)
+        self.assertEqual(result["distinct_initial_8byte_markers"],2)
+        second=result["captures"][1]["sessions"][0]
+        self.assertFalse(second["shared_initial_8byte_marker"])
+        self.assertEqual(second["master"]["marker_offsets"],[0,432])
+        pair=result["independent_marker_comparisons"][0]
+        self.assertEqual(pair["receiver_equal_8byte_blocks"],55)
+        self.assertEqual(pair["master"]["candidate_lengths"],[440,432])
+        self.assertFalse(pair["master"]["same_initial_marker"])
+        self.assertEqual(pair["master"]["common_prefix_bytes"],0)
+        self.assertNotIn("OTHER!!!",json.dumps(result))
+
+    def test_independent_unbounded_tail(self):
+        result=analyze([pcap(session(record(440),record(440))),
+                        pcap(session(record(440),record(440)))],independent_markers=True)
+        self.assertNotIn("master",result["independent_marker_comparisons"][0])
+
     def test_unaligned_and_tail(self):
         self.assertEqual(direction_report(LONG+b"x"+MARKER,MARKER,LONG)["status"],
                          "marker_alignment_unverified")

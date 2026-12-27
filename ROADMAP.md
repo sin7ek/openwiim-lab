@@ -97,6 +97,8 @@ These research milestones are not release-version commitments.
 - [x] M4b offline protocol analyzer: width/phase sweep, cross-slot recurrence, entropy, bounded APK/XAPK indicator inventory; run on 16 captures and four DEX/17 ELF members.
 - [x] M4b bounded static APK call-site review: 211,091 defined methods, 56 group-indicator roots, no direct crypto reference, explicit join-to-OkHttp path; Blowfish/TEA literals in Bouncy Castle. No cipher identified.
 - [ ] M4b prioritize supported WMRM sender documentation or authorized device-side firmware source investigation; static APK references favor a control-client role.
+- [x] M4b legacy Arylic master interoperability with WiiM Mini: 432-byte first master candidate, distinct directional marker, repeated sessions and clock framing; no plaintext evidence.
+- [ ] M4b legacy master same-length name A/B/A comparison and firmware metadata; independent-marker analyzer available.
 - [ ] M4b same-model, same-name hardware master A/B/A contrast with matching settings and constant receiver; passive control capture only.
 - [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
