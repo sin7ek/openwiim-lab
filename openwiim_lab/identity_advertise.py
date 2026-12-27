@@ -13,7 +13,7 @@ import subprocess
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as ET
 
 NS = "urn:schemas-upnp-org:device-1-0"
@@ -117,6 +117,41 @@ def route_hint(target):
         else "[redacted]" for part in parts)
 
 
+def parsed_target(target):
+    """Origin-form only, bounded query parse; no state-changing routes."""
+    if len(target) > 2048 or not target.startswith("/") or target.startswith("//"):
+        return "", None
+    try:
+        parts = urlsplit(target)
+        if parts.scheme or parts.netloc or parts.fragment:
+            return "", None
+        query = parse_qs(parts.query, keep_blank_values=True, max_num_fields=16)
+    except ValueError:
+        return "", None
+    commands = query.get("command", [])
+    return parts.path, commands[0] if len(commands) == 1 else None
+
+
+def read_only_route(target, statuses):
+    path, command = parsed_target(target)
+    if path == "/description.xml":
+        return path
+    if path == "/httpapi.asp" and command is not None:
+        key = path + "?command=" + command
+        if key in statuses:
+            return key
+    return None
+
+
+def command_hint(target):
+    path, cmd = parsed_target(target)
+    if path != "/httpapi.asp":
+        return ""
+    if cmd and re.fullmatch(r"(?:multiroom:)?get[A-Za-z_]{1,48}", cmd):
+        return " api=" + cmd
+    return " api=[unknown-or-redacted]"
+
+
 def handler_factory(body, allowed, receiver, statuses=None):
     statuses = statuses or {}
 
@@ -145,10 +180,11 @@ def handler_factory(body, allowed, receiver, statuses=None):
             if self.client_address[0] not in allowed:
                 self.send_error(403)
                 return
-            if self.path == "/description.xml":
+            key = read_only_route(self.path, statuses)
+            if key == "/description.xml":
                 content, kind = body, "application/xml; charset=utf-8"
-            elif self.path in statuses:
-                content = json.dumps(statuses[self.path]).encode("utf-8")
+            elif key in statuses:
+                content = json.dumps(statuses[key]).encode("utf-8")
                 kind = "application/json; charset=utf-8"
             else:
                 self.send_error(404)
@@ -170,8 +206,9 @@ def handler_factory(body, allowed, receiver, statuses=None):
             # Only authorized app-probe peers get a bounded path hint; never query values or headers.
             peer = self.client_address[0]
             path = getattr(self, "path", "")
-            route = ("description" if path == "/description.xml" else
-                     path.split("=", 1)[1] if path in statuses else
+            key = read_only_route(path, statuses)
+            route = ("description" if key == "/description.xml" else
+                     key.split("=", 1)[1] if key in statuses else
                      "httpapi-unknown" if path.startswith("/httpapi.asp") else
                      "upnp-other" if path.startswith("/upnp/") else
                      "other" if path else "not-parsed")
@@ -179,7 +216,7 @@ def handler_factory(body, allowed, receiver, statuses=None):
             if statuses and peer == receiver and path:
                 method = getattr(self, "command", "")
                 method = method if method in ("GET", "HEAD", "POST", "OPTIONS", "SUBSCRIBE", "UNSUBSCRIBE", "NOTIFY") else "OTHER"
-                detail = "method=" + method + " path=" + route_hint(path)
+                detail = "method=" + method + " path=" + route_hint(path) + command_hint(path)
             print("Discovery", "authorized peer" if peer == receiver else
                   "local validation" if peer in allowed else "other peer",
                   "event=" + event, "route=" + route,

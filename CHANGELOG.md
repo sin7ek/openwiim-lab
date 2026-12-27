@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Normalize bounded origin-form description requests and unique allowlisted read-only status commands with extra query fields. Diagnostic hints show only simple read-command names to authorized app probe peer; duplicate commands and writes remain rejected. Eight focused tests pass. App visibility not verified.
+
 - Add bounded method and path-only discovery hints for the explicitly authorized app-probe peer. Omit query values and redact numeric or suspicious segments; no extra endpoints or access permissions. Seven focused tests pass.
 
 - Fix discovery logging on unparsed/idle connections, bound concurrent requests, and classify probable TLS on the plain HTTP port without logging raw traffic. Authorized peer restriction and read-only routes unchanged; six focused tests pass. App visibility not verified.

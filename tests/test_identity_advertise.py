@@ -8,7 +8,7 @@ import urllib.request
 import urllib.error
 from http.server import HTTPServer
 from xml.etree import ElementTree as ET
-from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, route_hint, NS
+from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, route_hint, read_only_route, command_hint, NS
 
 LAB_ID="A05300000000000000000001"
 
@@ -68,7 +68,7 @@ class IdentityAdvertisementTest(unittest.TestCase):
                 for path, want in status.items():
                     with urllib.request.urlopen(base+path, timeout=2) as response:
                         self.assertEqual(json.load(response), want)
-                for path in ("/httpapi.asp?command=setPlayerCmd:play", "/httpapi.asp?command=getStatusEx&extra=1"):
+                for path in ("/httpapi.asp?command=setPlayerCmd:play", "/httpapi.asp?command=getStatusEx&command=setPlayerCmd:play"):
                     with self.assertRaises(urllib.error.HTTPError) as err:
                         urllib.request.urlopen(base+path, timeout=2)
                     self.assertEqual(err.exception.code, 404)
@@ -103,3 +103,13 @@ class IdentityAdvertisementTest(unittest.TestCase):
         self.assertEqual(route_hint("http://192.168.1.1:80/upnp/device.xml?secret=x"), "/upnp/device.xml")
         self.assertEqual(route_hint("/abc123/description.xml"), "/[redacted]/description.xml")
         self.assertEqual(route_hint("/" + "a"*161), "[unparsed]")
+
+    def test_description_and_status_query_normalization(self):
+        status = app_status("OpenSurround-Lab", LAB_ID, "02:00:00:00:00:01", "127.0.0.1")
+        self.assertEqual(read_only_route("/description.xml?timestamp=123", status), "/description.xml")
+        self.assertEqual(read_only_route("/httpapi.asp?ts=1&command=getStatusEx", status), "/httpapi.asp?command=getStatusEx")
+        self.assertIsNone(read_only_route("/httpapi.asp?command=getStatusEx&command=getPlayerStatus", status))
+        self.assertIsNone(read_only_route("/httpapi.asp?command=setPlayerCmd:play", status))
+        self.assertIsNone(read_only_route("http://elsewhere/description.xml", status))
+        self.assertEqual(command_hint("/httpapi.asp?command=getStatus&token=secret"), " api=getStatus")
+        self.assertEqual(command_hint("/httpapi.asp?command=setPlayerCmd:play:secret"), " api=[unknown-or-redacted]")
