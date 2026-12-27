@@ -13,6 +13,7 @@ import subprocess
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 NS = "urn:schemas-upnp-org:device-1-0"
@@ -102,6 +103,20 @@ class BoundedHTTPServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+def route_hint(target):
+    """Bounded route-only diagnostic, with query data and suspicious segments omitted."""
+    try:
+        path = urlsplit(target).path
+    except ValueError:
+        return "[unparsed]"
+    if not path.startswith("/") or len(path) > 160:
+        return "[unparsed]"
+    parts = path.split("/")
+    return "/".join(
+        part if re.fullmatch(r"[A-Za-z._-]{0,40}", part) and part not in (".", "..")
+        else "[redacted]" for part in parts)
+
+
 def handler_factory(body, allowed, receiver, statuses=None):
     statuses = statuses or {}
 
@@ -152,7 +167,7 @@ def handler_factory(body, allowed, receiver, statuses=None):
             self.reply(False)
 
         def report(self, event, code=None):
-            # Never log arbitrary paths, query values, headers or raw request bytes.
+            # Only authorized app-probe peers get a bounded path hint; never query values or headers.
             peer = self.client_address[0]
             path = getattr(self, "path", "")
             route = ("description" if path == "/description.xml" else
@@ -160,10 +175,15 @@ def handler_factory(body, allowed, receiver, statuses=None):
                      "httpapi-unknown" if path.startswith("/httpapi.asp") else
                      "upnp-other" if path.startswith("/upnp/") else
                      "other" if path else "not-parsed")
+            detail = ""
+            if statuses and peer == receiver and path:
+                method = getattr(self, "command", "")
+                method = method if method in ("GET", "HEAD", "POST", "OPTIONS", "SUBSCRIBE", "UNSUBSCRIBE", "NOTIFY") else "OTHER"
+                detail = "method=" + method + " path=" + route_hint(path)
             print("Discovery", "authorized peer" if peer == receiver else
                   "local validation" if peer in allowed else "other peer",
                   "event=" + event, "route=" + route,
-                  "status=" + str(code) if code is not None else "", flush=True)
+                  "status=" + str(code) if code is not None else "", detail, flush=True)
 
         def log_request(self, code="-", size="-"):
             self.report("http-response", code)

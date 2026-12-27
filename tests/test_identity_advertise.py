@@ -8,7 +8,7 @@ import urllib.request
 import urllib.error
 from http.server import HTTPServer
 from xml.etree import ElementTree as ET
-from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, NS
+from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, route_hint, NS
 
 LAB_ID="A05300000000000000000001"
 
@@ -97,3 +97,9 @@ class IdentityAdvertisementTest(unittest.TestCase):
                     worker.join(timeout=3)
         self.assertIn("event=tls-on-http-port", buf.getvalue())
         self.assertIn("status=200", buf.getvalue())
+
+    def test_route_hint_redacts_query_and_numeric_segments(self):
+        self.assertEqual(route_hint("/device.xml?token=secret"), "/device.xml")
+        self.assertEqual(route_hint("http://192.168.1.1:80/upnp/device.xml?secret=x"), "/upnp/device.xml")
+        self.assertEqual(route_hint("/abc123/description.xml"), "/[redacted]/description.xml")
+        self.assertEqual(route_hint("/" + "a"*161), "[unparsed]")
