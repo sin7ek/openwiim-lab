@@ -94,7 +94,7 @@ These research milestones are not release-version commitments.
 - [x] Correlate all six group alias names with saved-profile API data (four type 3, two type 0; standalone has no match).
 - [x] Confirm alias schema: name, id and isGroup are non-null strings; all seven IDs are one character long.
 - [x] Observe unique sequential alias selectors 1–7 (standalone 1) in one discovery snapshot.
-- [ ] Establish selector stability/mapping and verify topology after confirmed user-initiated selection and playback; initial 72-second monitor remained standalone, selection not confirmed.
+- [ ] Establish selector stability/mapping and verify topology after confirmed user-initiated selection and playback; initial 72-second monitor remained standalone despite operator-confirmed alias selection and app-reported playback; device playback/audio not verified.
 - [ ] Request/inspect authorized Linkplay or WiiM developer SDK and WMRM master/transport documentation; identify supported platforms, codec and licensing scope.
 - [ ] Compare SDK capabilities against our independent-receiver/sync requirements and the existing pywiim control track.
 - See [SDK research](docs/SDK_RESEARCH.md).

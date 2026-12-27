@@ -76,9 +76,12 @@ relation to stored-profile IDs remain untested.
 
 An initial topology monitor ran for 72 seconds and repeatedly reported
 slaves=0, surround=0 and group_type=-1 on the Ultra. No active group
-transition was captured. The operator has not yet confirmed successful
-Spotify selection or playback during this interval; therefore this is
-not a negative result for alias activation.
+transition was captured. The operator subsequently confirmed selecting the experimental group
+alias and that the Spotify app indicated playback during this interval.
+No acoustic output was checked and no physical-player playback status
+was captured. Thus this is a negative observation for visible topology
+activation under the tested conditions, not proof that Spotify failed
+to deliver audio or that the alias cannot activate a group.
 
 Next: correlate confirmed user-initiated selection and playback with
 getPlayerStatus, getnamegrouplist.current_group_id and getSlaveList,
