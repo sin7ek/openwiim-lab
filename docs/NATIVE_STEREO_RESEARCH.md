@@ -418,3 +418,34 @@ record lengths, and all differing offsets. Variable-length encoding,
 prefix bytes, terminators, metadata fields and independent transforms
 remain possible. Verify actual reported display name before each capture.
 No raw records, speculative live writes or replay changes were made.
+
+
+### Name position/length contrast — change propagation at offset 120
+
+The owner supplied the redacted five-capture comparison report in the
+planned A1/B/C/D/E order (baseline six characters, last-character and
+first-character six-character contrasts, then eight and nine characters).
+The pasted report omits its final outer closing brace, but includes all
+ten pair comparisons and all five session summaries. All five sessions
+had bidirectional SYNs, zero gaps, zero overlap, and equal initial
+receiver windows. Each direction includes a 440-byte TCP payload
+segment; all first master windows are 440 bytes.
+
+| Pair | Equal aligned blocks | Common prefix | Different offsets |
+| --- | ---: | ---: | --- |
+| A1/B, A1/C, B/C | 54/55 | 112 | 112 only |
+| A1/D, A1/E, D/E | 15/55 | 120 | 120 through 432 |
+| B/D, B/E, C/D, C/E | 14/55 | 112 | 112 through 432 |
+
+This extends the name-sensitive finding to a distinct first-character
+contrast. The two longer names share the original first six characters,
+and the block at offset 112 remains identical to the baseline, yet every
+aligned block from offset 120 onward differs. No change in recorded
+initial TCP payload size is observed. Therefore, a simple claim that
+arbitrary name edits change only one block is not justified. A shift in
+serialized/padded fields, chained or variable encoding, or additional
+dependent metadata could explain the result. Next: check shifted
+eight-byte block equality across the full observed first windows
+(especially ±8), and verify candidate record boundaries, before
+attempting to identify a specific encoding. No raw bytes or independent
+identity generation established.
