@@ -6,7 +6,9 @@ Source: owner-exported Access My Data JSON pages, December 1–27, 2026. All 1,8
 
 The Mini used for the OpenSurround PCM experiment reported zero slave underruns in three hourly snapshots preceding the experiment. At 16:46 CET on December 27 the receiver reported 254 cumulative underruns under `Slave` and `playTime.Slave=186`. Signal strength was stable near -51 dBm, SNR 35 dB, and no increment in disconnect or ping-failure counters was observed. This is correlated with the experimental time window, not a proof of which run or codec caused each underrun. Earlier in the export, 17 slave underruns were observed on December 26. The report cadence is approximately hourly; counter values repeat and should not be summed across snapshots. The Arylic WMRM 4.2 audible playback milestone was verified separately.
 
-## Ultra home theater channel mapping
+## Ultra home theater channel mapping — retrospective corroboration
+
+This is not a new role discovery. The APK mapping of role 13 to a stereo height pair, the successful saved-profile write and live activation on December 26, and the subsequent negative independent-height playback tests were already documented in [extended channel research](EXTENDED_CHANNELS.md), [transport research](TRANSPORT_RESEARCH.md) and [SDK research](SDK_RESEARCH.md). The cloud telemetry independently corroborates those earlier live observations across many snapshots. In the previous transport experiment, 2,371 matched surround/height candidate data bodies were identical; discrete height playback on tested Ultra firmware remains unverified.
 
 The Ultra export contains 650 records, including 638 systemState, 8 bootup, 3 exception and 1 OTA. 512 snapshots report a master role, 124 standalone and 2 slave.
 
@@ -16,7 +18,7 @@ The Ultra export contains 650 records, including 638 systemState, 8 bootup, 3 ex
 |---|---:|---:|
 | Center | 3 | 3 |
 | Surround stereo pair | 0 | 10 |
-| Additional stereo receiver | 0 | 13 |
+| Height-pair-assigned stereo receiver (profile role, not verified discrete playback) | 0 | 13 |
 
 The extra receiver alternates between two physical Mini receivers in the owner's experiments. The role assignment is supported by the owner configuration and repeated group snapshots, not a decoded protocol enum. In the 488 home-theater snapshots, 193 have `surround=0` and 295 have `surround=1`; the channel assignments remain stable. Both states occur while playing or stopped, so the exact meaning of this flag is not established.
 
