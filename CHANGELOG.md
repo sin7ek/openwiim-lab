@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Fix discovery logging on unparsed/idle connections, bound concurrent requests, and classify probable TLS on the plain HTTP port without logging raw traffic. Authorized peer restriction and read-only routes unchanged; six focused tests pass. App visibility not verified.
+
 - Record three valid synthetic loopback clock exchanges with native WMRM and clean shutdown. Extend temporary own-identity mDNS probe with opt-in three static read-only status responses to an authorized phone; no command or media support. Five focused identity tests pass.
 
 - Verify native WMRM isolated listeners with a five-second hold and private runtime directory: TCP 24012/25012, UDP 27002, local IPC, clean exit. No media or external receiver tested.

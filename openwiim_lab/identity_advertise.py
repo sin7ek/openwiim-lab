@@ -7,9 +7,11 @@ import argparse
 import ipaddress
 import json
 import re
+import socket
+import threading
 import subprocess
 import uuid
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -75,6 +77,31 @@ def app_status(name, lab_id, mac, local):
     }
 
 
+class BoundedHTTPServer(ThreadingHTTPServer):
+    """Bound concurrent sockets so idle discovery clients cannot stall all requests."""
+    daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(8)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
 def handler_factory(body, allowed, receiver, statuses=None):
     statuses = statuses or {}
 
@@ -82,6 +109,21 @@ def handler_factory(body, allowed, receiver, statuses=None):
         def setup(self):
             super().setup()
             self.connection.settimeout(3)
+
+        def handle_one_request(self):
+            if not getattr(self, "_peeked", False):
+                self._peeked = True
+                try:
+                    prefix = self.connection.recv(3, socket.MSG_PEEK)
+                except (TimeoutError, OSError):
+                    self.close_connection = True
+                    self.report("idle-or-disconnected")
+                    return
+                if prefix.startswith(b"\x16"):
+                    self.close_connection = True
+                    self.report("tls-on-http-port")
+                    return
+            super().handle_one_request()
 
         def reply(self, body_allowed):
             # Nothing beyond this harmless metadata is implemented.
@@ -109,14 +151,28 @@ def handler_factory(body, allowed, receiver, statuses=None):
         def do_HEAD(self):
             self.reply(False)
 
-        def log_message(self, fmt, *args):
-            # Avoid printing arbitrary remote paths and headers.
+        def report(self, event, code=None):
+            # Never log arbitrary paths, query values, headers or raw request bytes.
             peer = self.client_address[0]
-            route = ("description" if self.path == "/description.xml" else
-                     self.path.split("=", 1)[1] if self.path in statuses else "other")
-            print("HTTP request from", "authorized peer" if peer == receiver else
+            path = getattr(self, "path", "")
+            route = ("description" if path == "/description.xml" else
+                     path.split("=", 1)[1] if path in statuses else
+                     "httpapi-unknown" if path.startswith("/httpapi.asp") else
+                     "upnp-other" if path.startswith("/upnp/") else
+                     "other" if path else "not-parsed")
+            print("Discovery", "authorized peer" if peer == receiver else
                   "local validation" if peer in allowed else "other peer",
-                  "route=" + route, flush=True)
+                  "event=" + event, "route=" + route,
+                  "status=" + str(code) if code is not None else "", flush=True)
+
+        def log_request(self, code="-", size="-"):
+            self.report("http-response", code)
+
+        def log_error(self, fmt, *args):
+            self.report("http-error")
+
+        def log_message(self, fmt, *args):
+            self.report("http-message")
 
     return Handler
 
@@ -148,7 +204,7 @@ def main():
         mac = Path("/sys/class/net",args.interface,"address").read_text().strip()
         cmd = advertisement(args.name,args.id,mac,str(uuid.uuid4()),args.port)
         statuses = app_status(args.name, args.id, mac, local) if args.app_probe else {}
-        with HTTPServer((str(local),args.port),handler_factory(body,{str(local),str(remote)},str(remote),statuses)) as server:
+        with BoundedHTTPServer((str(local),args.port),handler_factory(body,{str(local),str(remote)},str(remote),statuses)) as server:
             if args.advertise:
                 publisher = subprocess.Popen(cmd)
                 print("Temporary mDNS advertisement; no security capability claimed.",flush=True)

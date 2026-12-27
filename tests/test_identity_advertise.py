@@ -1,11 +1,14 @@
 import unittest
 import json
+import socket
+import contextlib
+import io
 import threading
 import urllib.request
 import urllib.error
 from http.server import HTTPServer
 from xml.etree import ElementTree as ET
-from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, NS
+from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, NS
 
 LAB_ID="A05300000000000000000001"
 
@@ -75,3 +78,22 @@ class IdentityAdvertisementTest(unittest.TestCase):
             finally:
                 srv.shutdown()
                 worker.join(timeout=3)
+
+    def test_tls_and_idle_do_not_block_http(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            with BoundedHTTPServer(("127.0.0.1",0), handler_factory(b"<xml/>", {"127.0.0.1"}, "127.0.0.1")) as srv:
+                worker = threading.Thread(target=srv.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    with socket.create_connection(srv.server_address, timeout=1) as idle:
+                        with socket.create_connection(srv.server_address, timeout=1) as tls:
+                            tls.sendall(b"\x16\x03\x01")
+                            self.assertEqual(tls.recv(1), b"")
+                        with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/description.xml", timeout=1) as response:
+                            self.assertEqual(response.read(), b"<xml/>")
+                finally:
+                    srv.shutdown()
+                    worker.join(timeout=3)
+        self.assertIn("event=tls-on-http-port", buf.getvalue())
+        self.assertIn("status=200", buf.getvalue())
