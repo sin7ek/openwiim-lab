@@ -291,8 +291,10 @@ on all seven original PCAPs offline. No hardware commands were issued.
 ## 9. SDK / Spotify Connect follow-up
 
 Saved experimental profiles have been observed in the real WiiM Spotify
-Connect device picker. WiiM documents persistent group visibility, but
-whether the leader advertises these as Spotify Device Aliases has not yet
-been verified on the wire. Historical Linkplay A31 documentation references
+Connect device picker. A local read-only ZeroConf getInfo query to the
+Ultra's mDNS-advertised endpoint confirmed one standalone alias and six
+saved-group aliases, including the three Lab-created experimental profiles.
+The alias-to-profile ID mapping, actual activation and independent height
+playback remain unverified. Historical Linkplay A31 documentation references
 SDK offerings; a public current native WMRM transport SDK was not located.
-See [SDK research](SDK_RESEARCH.md) for sources and the read-only next test.
+See [SDK research](SDK_RESEARCH.md) for sources, sanitized results and the next correlation test.

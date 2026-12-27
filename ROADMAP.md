@@ -90,7 +90,8 @@ These research milestones are not release-version commitments.
 
 ## SDK and persistent group interoperability
 - [x] Observe Lab-created stored profiles advertised in Spotify Connect on real WiiM hardware; no independent height playback implied.
-- [ ] Verify device aliases with local read-only Spotify ZeroConf getInfo; correlate with saved profile names.
+- [x] Verify device aliases with local read-only Spotify ZeroConf getInfo (six group aliases and one standalone alias on the Ultra; names match observed picker).
+- [ ] Correlate alias names and IDs with saved-profile API data and verify topology after user-initiated selection.
 - [ ] Request/inspect authorized Linkplay or WiiM developer SDK and WMRM master/transport documentation; identify supported platforms, codec and licensing scope.
 - [ ] Compare SDK capabilities against our independent-receiver/sync requirements and the existing pywiim control track.
 - See [SDK research](docs/SDK_RESEARCH.md).

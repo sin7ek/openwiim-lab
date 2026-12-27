@@ -14,9 +14,8 @@ WiiM documents persistent groups as separately selectable in Spotify:
 Spotify's [commercial hardware technical requirements](https://developer.spotify.com/partner/documentation/commercial-hardware/implementation/requirements/technical)
 describe single group announcements and Device Aliases. Its
 [ZeroConf API](https://developer.spotify.com/partner/documentation/commercial-hardware/implementation/guides/zeroconf)
-specifies the read-only discovery query and aliases array. The likely
-explanation is aliases advertised by the real WiiM leader; this is a
-hypothesis until a matching local response is recorded. Spotify's eSDK
+specifies the read-only discovery query and aliases array. The local follow-up below confirms aliases advertised by the real WiiM
+Ultra leader. Spotify's eSDK
 does not implement the partner's audio distribution protocol.
 
 ### Read-only local verification
@@ -31,6 +30,35 @@ Compare saved group names with aliases and standalone announcements.
 If the aliases are absent, do not infer an implementation from the
 Spotify client's screenshot alone. A later selection/activation test
 would require separate low-volume hardware confirmation.
+
+### Hardware-confirmed alias advertisement — 2026-12-27
+
+The owner's mDNS browse resolved the Ultra's physical device service at
+TCP 5356 with CPath /zc, VERSION=1.0 and Stack=SP. Other discovered
+physical WiiM endpoints included port 5357; paths varied on other brands.
+No separate mDNS instances corresponding to the six displayed group names
+were observed in that browse snapshot.
+
+A read-only GET to the Ultra's advertised endpoint returned status 101,
+groupStatus "NONE", an empty remoteName, libraryVersion
+3.217.77-gbbec7ab7, and seven aliases: one standalone name flagged
+isGroup "false" and six saved-group display names flagged isGroup
+"true" (JSON strings). All six names correspond to the earlier Spotify
+picker observation, including three Lab-created experimental profiles.
+The actual names and device identifiers are intentionally omitted here.
+
+This establishes that the physical Ultra exposes the persistent profile
+names through Spotify ZeroConf Device Aliases, even with groupStatus
+"NONE" in this response. That field alone does not establish WiiM's
+active topology. Alias advertisement is not evidence that selecting a
+profile activates the correct roles, or that Spotify produces
+independent surround or height channels.
+
+Next: compare the names and locally reported alias IDs with the same
+Ultra's read-only multiroom:getnamegrouplist result (grouplist, group_id,
+group_name, group_type). Distinguish name matching from identifier
+matching; do not assume alias IDs are WiiM profile IDs. Then, separately,
+observe actual topology during a user-initiated low-volume selection.
 
 ## SDK availability and candidate sources
 
@@ -60,4 +88,4 @@ integration? Is there a supported means to expose persistent profiles via
 existing hardware without implementing a Spotify client?
 
 Research date 2026-12-27. No SDK acquired, no manufacturer contacted, and
-no device commands executed for this follow-up.
+only read-only discovery queries executed on the owner's hardware.
