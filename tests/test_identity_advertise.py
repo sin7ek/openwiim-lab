@@ -1,5 +1,6 @@
 import unittest
 import json
+import ipaddress
 import socket
 import contextlib
 import io
@@ -8,7 +9,7 @@ import urllib.request
 import urllib.error
 from http.server import HTTPServer
 from xml.etree import ElementTree as ET
-from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, route_hint, read_only_route, command_hint, NS
+from openwiim_lab.identity_advertise import udn, description, advertisement, handler_factory, app_status, BoundedHTTPServer, route_hint, read_only_route, command_hint, soap_hint, subnet_peers, NS
 
 LAB_ID="A05300000000000000000001"
 
@@ -113,3 +114,36 @@ class IdentityAdvertisementTest(unittest.TestCase):
         self.assertIsNone(read_only_route("http://elsewhere/description.xml", status))
         self.assertEqual(command_hint("/httpapi.asp?command=getStatus&token=secret"), " api=getStatus")
         self.assertEqual(command_hint("/httpapi.asp?command=setPlayerCmd:play:secret"), " api=[unknown-or-redacted]")
+
+    def test_soap_diagnostic_no_execution(self):
+        status = app_status("OpenSurround-Lab", LAB_ID, "02:00:00:00:00:01", "127.0.0.1")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            with HTTPServer(("127.0.0.1",0), handler_factory(b"<xml/>", {"127.0.0.1"}, "127.0.0.2", status, {"127.0.0.1","127.0.0.2"})) as srv:
+                worker = threading.Thread(target=srv.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    path = "/upnp/control/rendercontrol1"
+                    req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}"+path, data=b"privatebody", headers={"SOAPAction": '"urn:schemas-upnp-org:service:RenderingControl:1#GetVolume"'})
+                    with self.assertRaises(urllib.error.HTTPError) as err:
+                        urllib.request.urlopen(req, timeout=2)
+                    self.assertEqual(err.exception.code, 501)
+                finally:
+                    srv.shutdown()
+                    worker.join(timeout=3)
+        self.assertIn("authorized peer", buf.getvalue())
+        self.assertIn("path=/upnp/control/rendercontrol1", buf.getvalue())
+        self.assertIn("soap=RenderingControl#GetVolume", buf.getvalue())
+        self.assertNotIn("privatebody", buf.getvalue())
+        self.assertEqual(soap_hint("arbitrary secret"), "[unrecognized]")
+
+    def test_subnet_opt_in_is_bounded_and_local(self):
+        local = ipaddress.IPv4Address("192.168.1.140")
+        peers = subnet_peers("192.168.1.0/24", local)
+        self.assertIn(ipaddress.IPv4Address("192.168.1.85"), peers)
+        self.assertIn(ipaddress.IPv4Address("192.168.1.200"), peers)
+        self.assertNotIn(local, peers)
+        self.assertEqual(len(peers),253)
+        for value in ("0.0.0.0/0", "192.168.0.0/16", "192.168.2.0/24", "192.168.1.140/24"):
+            with self.assertRaises(ValueError):
+                subnet_peers(value, local)

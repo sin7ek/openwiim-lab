@@ -152,8 +152,31 @@ def command_hint(target):
     return " api=[unknown-or-redacted]"
 
 
-def handler_factory(body, allowed, receiver, statuses=None):
+CONTROL_PATHS = {
+    "/upnp/control/rendertransport1",
+    "/upnp/control/renderconnmgr1",
+    "/upnp/control/rendercontrol1",
+    "/upnp/control/PlayQueue1",
+    "/upnp/control/QPlay1",
+}
+
+
+def soap_hint(value):
+    """Only log service/action identifiers, never full headers or SOAP bodies."""
+    if not value or len(value) > 160:
+        return "[missing-or-redacted]"
+    match = re.fullmatch(
+        r'"?urn:schemas-(?:upnp-org|wiimu-com|tencent-com):service:'
+        r'(AVTransport|RenderingControl|ConnectionManager|PlayQueue|QPlay):[1-9][0-9]?'
+        r'#([A-Za-z][A-Za-z0-9_]{0,47})"?', value.strip())
+    if not match:
+        return "[unrecognized]"
+    return match.group(1) + "#" + match.group(2)
+
+
+def handler_factory(body, allowed, receiver, statuses=None, authorized_peers=None):
     statuses = statuses or {}
+    authorized_peers = {receiver} if authorized_peers is None else set(authorized_peers)
 
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
@@ -202,6 +225,13 @@ def handler_factory(body, allowed, receiver, statuses=None):
         def do_HEAD(self):
             self.reply(False)
 
+        def do_POST(self):
+            self.close_connection = True
+            if self.client_address[0] not in allowed:
+                self.send_error(403)
+                return
+            self.send_error(501, "Probe does not execute SOAP actions")
+
         def report(self, event, code=None):
             # Only authorized app-probe peers get a bounded path hint; never query values or headers.
             peer = self.client_address[0]
@@ -213,11 +243,15 @@ def handler_factory(body, allowed, receiver, statuses=None):
                      "upnp-other" if path.startswith("/upnp/") else
                      "other" if path else "not-parsed")
             detail = ""
-            if statuses and peer == receiver and path:
+            if statuses and peer in authorized_peers and path:
                 method = getattr(self, "command", "")
                 method = method if method in ("GET", "HEAD", "POST", "OPTIONS", "SUBSCRIBE", "UNSUBSCRIBE", "NOTIFY") else "OTHER"
-                detail = "method=" + method + " path=" + route_hint(path) + command_hint(path)
-            print("Discovery", "authorized peer" if peer == receiver else
+                hint = path if path in CONTROL_PATHS else route_hint(path)
+                detail = "method=" + method + " path=" + hint + command_hint(path)
+                if method == "POST":
+                    headers = getattr(self, "headers", {})
+                    detail += " soap=" + soap_hint(headers.get("SOAPAction", ""))
+            print("Discovery", "authorized peer" if peer in authorized_peers else
                   "local validation" if peer in allowed else "other peer",
                   "event=" + event, "route=" + route,
                   "status=" + str(code) if code is not None else "", detail, flush=True)
@@ -234,10 +268,20 @@ def handler_factory(body, allowed, receiver, statuses=None):
     return Handler
 
 
+def subnet_peers(value, local):
+    network = ipaddress.IPv4Network(value, strict=True)
+    if (network.prefixlen < 24 or not network.is_private or network.is_loopback
+            or network.is_link_local or network.is_multicast or local not in network):
+        raise ValueError("Choose a private local /24 or narrower containing the bind address.")
+    return set(network.hosts()) - {local}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", required=True, help="Local lab IPv4 address")
     parser.add_argument("--receiver", required=True, help="Authorized spare receiver or phone IPv4 address")
+    parser.add_argument("--allow-peer", action="append", default=[], help="Additional explicitly authorized private IPv4 client; repeatable")
+    parser.add_argument("--allow-subnet", help="Opt in to a local private /24 or narrower containing the bind address; metadata only")
     parser.add_argument("--id", required=True, help="Own unused 24-hex lab identifier")
     parser.add_argument("--interface", required=True, help="Local LAN interface for MAC metadata")
     parser.add_argument("--name", default="OpenSurround-Lab")
@@ -251,8 +295,11 @@ def main():
         remote = ipaddress.IPv4Address(args.receiver)
         if not (local.is_private and remote.is_private) or local.is_unspecified or local.is_loopback or local.is_multicast:
             raise ValueError("Use specific private LAN addresses.")
-        if local == remote or remote.is_loopback or remote.is_unspecified or remote.is_multicast:
-            raise ValueError("Choose a distinct private receiver address.")
+        peers = {remote, *(ipaddress.IPv4Address(x) for x in args.allow_peer)}
+        if any(not p.is_private or p == local or p.is_loopback or p.is_unspecified or p.is_multicast for p in peers):
+            raise ValueError("Choose distinct private client addresses.")
+        if args.allow_subnet:
+            peers.update(subnet_peers(args.allow_subnet, local))
         if not 1024 <= args.port <= 65535:
             raise ValueError("Use an unprivileged TCP port.")
         if not INTERFACE_RE.fullmatch(args.interface):
@@ -261,7 +308,7 @@ def main():
         mac = Path("/sys/class/net",args.interface,"address").read_text().strip()
         cmd = advertisement(args.name,args.id,mac,str(uuid.uuid4()),args.port)
         statuses = app_status(args.name, args.id, mac, local) if args.app_probe else {}
-        with BoundedHTTPServer((str(local),args.port),handler_factory(body,{str(local),str(remote)},str(remote),statuses)) as server:
+        with BoundedHTTPServer((str(local),args.port),handler_factory(body,{str(local),*(str(p) for p in peers)},str(remote),statuses,{str(p) for p in peers})) as server:
             if args.advertise:
                 publisher = subprocess.Popen(cmd)
                 print("Temporary mDNS advertisement; no security capability claimed.",flush=True)

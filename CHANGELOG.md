@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Add optional explicit extra clients or bounded local private /24-or-narrower discovery authorization; log recognized UPnP SOAP service/action identifiers without processing bodies or executing actions. No changes to playback support. Ten focused tests pass.
+
 - Normalize bounded origin-form description requests and unique allowlisted read-only status commands with extra query fields. Diagnostic hints show only simple read-command names to authorized app probe peer; duplicate commands and writes remain rejected. Eight focused tests pass. App visibility not verified.
 
 - Add bounded method and path-only discovery hints for the explicitly authorized app-probe peer. Omit query values and redact numeric or suspicious segments; no extra endpoints or access permissions. Seven focused tests pass.
