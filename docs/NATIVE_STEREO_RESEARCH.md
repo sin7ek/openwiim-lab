@@ -449,3 +449,27 @@ eight-byte block equality across the full observed first windows
 (especially ±8), and verify candidate record boundaries, before
 attempting to identify a specific encoding. No raw bytes or independent
 identity generation established.
+
+
+### Shifted-block alignment check
+
+On the five existing A1/B/C/D/E captures the next occurrence of the
+candidate eight-byte marker was at offset 440 in all five, confirming
+the same initial candidate length independently of TCP segment sizes.
+Comparisons of the forty baseline blocks from offset 120 onwards at
+relative shifts -16, -8, 0, +8 and +16 bytes show:
+
+- B and C: 40/40 equal at zero shift, zero matches at all four nonzero shifts.
+- D and E: zero matches at every tested shift (40, 40, 40, 39 and 38
+  eligible blocks respectively).
+
+This rejects a simple whole-block shift of the observed suffix within
+the tested range. A non-aligned shift in underlying serialized data
+before an opaque block transform is not excluded, nor are other
+dependent encodings. It does not identify a cipher. Next: compare
+same-length eight-character names differing at the last character,
+and same-length nine-character names differing at the last character.
+If changes remain local at each fixed length, that favors local block
+effects with length-dependent serialization, rather than a universal
+downstream chaining interpretation. No further packets were transmitted
+for this offline check.
