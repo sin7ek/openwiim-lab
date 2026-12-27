@@ -95,7 +95,8 @@ These research milestones are not release-version commitments.
 - [x] Confirm alias schema: name, id and isGroup are non-null strings; all seven IDs are one character long.
 - [x] Observe unique sequential alias selectors 1–7 (standalone 1) in one discovery snapshot.
 - [x] Observe two role-13 topology activations and one removal during device-reported Spotify playback, with matching saved-profile ID transitions and one pending-topology sample.
-- [ ] Confirm exact Spotify picker selection sequence for the follow-up log; establish selector stability/mapping and verify actual acoustic output. Initial 72-second standalone observation retained separately.
+- [x] Confirm operator switched exclusively in Spotify, without WiiM Home; role-13 profile switching verified during device-reported Spotify playback.
+- [ ] Establish selector stability/mapping and verify actual acoustic output. Initial 72-second standalone observation retained separately.
 - [ ] Request/inspect authorized Linkplay or WiiM developer SDK and WMRM master/transport documentation; identify supported platforms, codec and licensing scope.
 - [ ] Compare SDK capabilities against our independent-receiver/sync requirements and the existing pywiim control track.
 - See [SDK research](docs/SDK_RESEARCH.md).

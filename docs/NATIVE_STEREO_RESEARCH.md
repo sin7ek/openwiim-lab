@@ -298,7 +298,8 @@ All six group alias names match the saved profile API (four type 3,
 two type 0). Direct identifier equality was not demonstrated. A later API monitor
 confirmed two role-13 additions during device-reported Spotify playback,
 with saved profile changes and one asynchronous topology transition.
-Exact picker selection sequence and independent height playback remain
+The operator confirmed switching exclusively in Spotify without WiiM
+Home. Exact picker action timings and independent height playback remain
 unverified. Historical Linkplay A31 documentation references
 SDK offerings; a public current native WMRM transport SDK was not located.
 See [SDK research](SDK_RESEARCH.md) for sources, sanitized results and the next correlation test.

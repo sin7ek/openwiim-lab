@@ -116,12 +116,14 @@ pause/stop. The earlier standalone observation is retained as a distinct
 test, not erased by this positive follow-up.
 
 Active role-13 topology switching while the Ultra reports Spotify
-playback is verified twice by the API log. Exact operator selection
-sequence and exclusive use of the Spotify picker in this follow-up
-remain to be confirmed; no direct alias-ID linkage or acoustic
-verification is inferred from the log alone. Next: confirm the selection
-route and optionally compare the group names to the current profile
-IDs locally; then measure actual receiver output separately.
+playback is verified twice by the API log. The operator subsequently
+confirmed that switching during this test was exclusively through the
+Spotify app, without using WiiM Home. Thus Spotify-only switching of
+the stored theater and experimental role-13 profiles is hardware/API
+verified. The exact timing of individual picker actions, stable alias-ID
+mapping, uninterrupted acoustic playback and independent height audio
+remain unverified. Next: if needed, compare group names to current
+profile IDs locally; measure actual receiver output separately.
 
 ## SDK availability and candidate sources
 
