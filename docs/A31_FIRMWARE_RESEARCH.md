@@ -88,3 +88,36 @@ software master can register an independent identity.
 This is a documentation-only change. No firmware or extracted binary,
 raw captures, device identifiers, keys, or sender code are committed.
 No device access, flashing, or live replay was performed.
+
+## Native library emulation milestone
+
+On the owner's x86-64 Debian NUC, QEMU 10.0.13 MIPS little-endian
+user-mode emulation ran the original BusyBox/uClibc image in an
+unprivileged bubblewrap sandbox with separate network, IPC and other
+namespaces, a read-only guest filesystem and temporary runtime space.
+An independently compiled MIPS o32 version probe called
+`wmrm_get_version()` and printed 4.2 (exit 0).
+
+Static analysis of the legacy player showed a 44-byte initialization
+argument containing nine callback pointers (audio lifecycle, device
+info, local IP, notification), plus two further words. The new
+private initialization probe uses fail-fast callbacks and acknowledges
+only the observed initial notification shape (event zero, null data;
+semantics not decoded). The native library required explicit pthread,
+rt, dl, libc and legacy libcrypto dependencies in the probe.
+
+The observed successful offline run logged WMRMMaster::Init enter and
+leave, WMRMCommander::Start enter and leave, TCP clock server running,
+a non-null initialization result (WMRM INIT OK), and clock/commander
+stop messages; process exit status 0. A separate local IPC server bind
+failed, so this is not a complete healthy service. Static strings show
+an expected Unix socket under /var/run, absent from the minimal
+sandbox. That is a candidate explanation pending a bind trace and
+an isolated runtime-directory retest.
+
+No receiver was connected; no live handshake, audio or identity
+registration occurred. Next: verify offline socket binds/listens
+with a short bounded hold and private writable runtime directory;
+then establish callback ABI and supported independent identity.
+Probe scripts and vendor binaries remain private; this update is
+documentation only.

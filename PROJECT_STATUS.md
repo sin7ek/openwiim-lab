@@ -69,3 +69,9 @@
   calls reference 3DES-ECB wrappers. Current WiiM cipher, record semantics,
   native independent identity and playback remain unverified. See
   [A31 firmware research](docs/A31_FIRMWARE_RESEARCH.md). Documentation only.
+
+- Native A31 emulation on the NUC: original MIPS/uClibc BusyBox and an
+  independent version probe (4.2) passed; WMRM init returned a non-null
+  handle and deinit completed with exit 0 in an isolated sandbox. TCP
+  clock/commander startup logs observed; local IPC bind failed. No live
+  receiver, independent identity or playback tested. See A31 research.
