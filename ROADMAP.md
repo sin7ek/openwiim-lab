@@ -47,7 +47,8 @@
 - [x] Verify offline socket binds/listens: TCP 24012/25012, UDP 27002, local IPC; clean exit.
 - [x] Verify independent loopback clock client: three valid synthetic 32-byte exchanges, exit 0.
 - [ ] Verify command client and callback ABI; media listener and live receiver not yet tested.
-- [ ] Test own-identity app discovery with opt-in read-only metadata/status (no renderer or native control).
+- [x] Observe own-identity OpenSurround-Lab in Windows WiiM Home device list with read-only metadata/status and SOAP getter; no playback.
+- [ ] Verify Android visibility and read-only device selection/settings; then connect native backend separately.
 - [x] Isolated native stereo sender proof on a spare Mini using a recorded reference handshake (MP3/TCP; not LC3plus/UDP).
 - [ ] Establish generic sender support and integration after independent identity and timing validation
 

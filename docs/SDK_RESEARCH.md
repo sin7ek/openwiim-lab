@@ -173,3 +173,19 @@ no SDK availability or licensing conclusion follows from absence of a
 public download. The useful manufacturer request is for an authorized
 WMRM master SDK/interface for Linux x86-64, independent own identity,
 individual receiver streams, supported formats and synchronization.
+
+## Own-device visibility milestone — 2026-12-27
+
+The owner supplied a screenshot of the Windows WiiM Home device list
+showing the distinct experimental OpenSurround-Lab entry between
+physical players, after enabling the optional own-identity read-only
+RenderingControl GetControlDeviceInfo response. The app discovery
+probe advertises _linkplay._tcp and serves its own device description,
+static HTTP status, a minimal SCPD, and the single SOAP getter.
+Earlier Windows discovery requests to that action returned 501;
+visibility was observed after the implementation was added.
+This sequence supports the getter as relevant to discovery, but does
+not isolate it from the other simultaneous description changes.
+Android visibility, selection, settings, grouping, playback and
+native WMRM integration are not established by this screenshot.
+The screenshot is kept private. No vendor identity was copied.
