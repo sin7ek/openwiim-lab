@@ -269,3 +269,26 @@ configuration routine; it does not yet establish argument types,
 valid ranges, units, actual codec support, receiver compatibility,
 or latency/synchronization performance. No live call, vendor keys,
 firmware or binary contents are included.
+
+### Pro beta OTA observation
+
+A second Pro was wired to a dedicated access-point LAN port without
+changing the reference Pro firmware. The app reported no beta available.
+The private classic Ethernet capture contained 2,252 packets spanning
+241 seconds. Filtering by the test Pro's observed Ethernet MAC yielded
+452 source frames and 400 destination frames. Source frames included
+104 IPv4 TCP, 320 IPv4 UDP, 17 IPv6 UDP, four ICMPv6 and seven ARP.
+No source DNS queries to port 53 or global unicast TCP/UDP destinations
+were observed in the parsed traffic. The only observed IPv4 TCP
+destinations from that MAC were TCP 10101 on the reference Pro (97
+packets) and TCP 49152 on another local player (seven packets, including
+an HTTP device-description request). UDP 10006 toward the reference Pro
+accounted for 269 packets. The purpose of those local ports is not
+established by this capture.
+
+No OTA server, download URL, manifest or firmware bytes were identified.
+No conclusion about whether the device made an update request outside
+the observation window, via an uncaptured path, or via a cached/app-side
+check follows. Hardware offload or capture placement may limit visibility.
+The private PCAP is not committed; no TLS decryption or impersonation
+was attempted.
