@@ -63,6 +63,8 @@
 - [x] Correct cross-session body comparisons and add redacted session analysis
 - [ ] Verify 24012 field meanings and 25012 control message semantics using isolated captures
 - [ ] Add optional pywiim read-only Audio Pro MkII adapter (physical pywiim connectivity already verified)
+- [x] Add optional pywiim group audio delay CLI and catalog read, normalize WMRM 4.2 scalar and 4.3 object responses.
+- [ ] Verify explicit leadtime writes, accepted range/units, persistence and effects on group start/buffering and measured sync on physical devices.
 
 ## v0.5 — Measured channel transport and interoperability (proposed)
 - [x] Verify hardware port mirroring and simultaneously compare all three receivers on owned hardware.

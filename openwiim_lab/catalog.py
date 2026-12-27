@@ -1,5 +1,7 @@
 """Exact read-only command allowlist; never infer safety from a name prefix."""
 
+from .leadtime import GET_LEADTIME
+
 OFFICIAL = "https://www.wiimhome.com/pdf/HTTP%20API%20for%20WiiM%20Products.pdf"
 DISCOVERED = "https://github.com/mjcumming/pywiim/blob/main/docs/design/WIIM_DISCOVERED_APIS.md"
 COMMUNITY = "https://forum.wiimhome.com/threads/wiim-http-api-list.9985/"
@@ -13,6 +15,7 @@ CATALOG = [
     ("getPlayerStatusEx", "Playback", "Extended player state (compatibility probe)", COMMUNITY),
     ("getSlaveList", "Grouping", "Multiroom followers (legacy spelling)", COMMUNITY),
     ("multiroom:getnamegrouplist", "Grouping", "Saved group definitions and current group ID", "https://cvdlinden.github.io/wiim-httpapi/tags/Multiroom.html"),
+    (GET_LEADTIME, "Grouping", "Group audio delay (WMRM scalar or object)", "https://github.com/sin7ek/openwiim-lab/blob/main/docs/LEADTIME_RESEARCH.md"),
     ("multiroom:getSlaveList", "Grouping", "Multiroom followers (alternate syntax)", GROUP_RESEARCH),
     ("getMetaInfo", "Playback", "Current media metadata", CURL_RESEARCH),
     ("getNewAudioOutputHardwareMode", "Audio", "Current output hardware mode", CURL_RESEARCH),

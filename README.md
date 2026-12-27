@@ -56,6 +56,21 @@ HTTP Basic authentication without TLS does not encrypt credentials; SSH forwardi
 - Responsive web UI, with Manrope / IBM Plex Mono font stacks and system fallback; no remote assets.
 - Single-process service; no background scans or device changes by default.
 
+## Group audio delay (experimental)
+
+The read-only API catalog includes `multiroom:ConfigGet:leadtime`. For
+Audio Pro MkII devices requiring mTLS, use the optional pywiim CLI from
+the repository root with an existing pywiim environment:
+
+```bash
+/path/to/pywiim/.venv/bin/python -m openwiim_lab.leadtime 192.168.1.50
+```
+
+Reads are the default. The separate CLI has an explicitly confirmed,
+compare-before-write setter for observed trial values only; no web UI write
+is exposed. See [leadtime research and precautions](docs/LEADTIME_RESEARCH.md).
+The web transport itself does not yet support Audio Pro mTLS.
+
 ## First Home Theater experiment
 
 1. Discover or enter the IP addresses of your Home Theater-compatible players. Make sure SSDP multicast reaches the LAN containing those devices.

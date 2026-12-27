@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Add experimental group audio delay (`leadtime`) catalog read and optional pywiim CLI, including scalar/object response normalization and explicitly confirmed compare-before-write/readback. Actual setter behavior and delay units/range remain unverified; no web write enabled.
+
 - Add independent, opt-in IPv4 SSDP discovery experiment for the own-identity read-only HTTP probe, restricted to one client with bounded runtime and responses. Android discovery traffic includes SSDP and mDNS; visibility is still unverified. Sixteen focused identity tests pass.
 
 - Owner screenshot confirms OpenSurround-Lab listed in Windows WiiM Home after read-only GetControlDeviceInfo discovery implementation. No selection, grouping, playback or Android visibility verified.

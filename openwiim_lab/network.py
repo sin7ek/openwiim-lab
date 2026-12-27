@@ -10,6 +10,8 @@ from xml.etree import ElementTree as ET
 
 import httpx
 
+from .leadtime import GET_LEADTIME, normalize_leadtime
+
 NETWORKS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 MAX_BODY = 1024 * 1024
 
@@ -81,6 +83,13 @@ async def command(ip, scheme, name):
         else:
             status, raw = await get_text(url, {"command": name})
         outcome, data = classify(status, raw)
+        if name == GET_LEADTIME and outcome not in ("http_error", "rejected"):
+            try:
+                normalize_leadtime(data)
+            except ValueError:
+                outcome = "inconclusive"
+            else:
+                outcome = "json"
         report.update(http_status=status, outcome=outcome, data=data)
     except (httpx.HTTPError, TimeoutError, ValueError) as exc:
         report.update(outcome="transport_error", data=str(exc) or type(exc).__name__)
