@@ -394,3 +394,27 @@ Next: temporarily change the master display name by one character while
 keeping its length unchanged, capture B, then restore and capture A3.
 Compare both directions and all initial windows, regardless of whether
 receiver windows remain equal. No live control mutation is required.
+
+
+### Controlled A/B/A display-name contrast — name-sensitive block at offset 112
+
+The owner returned the comparison output for the planned four captures
+(A1, A2, B, A3; the single-character equal-length display-name change
+and restoration). The three baseline/restored master windows are all
+identical. The B master window differs from A2 and A3 at exactly one
+aligned eight-byte block: offset **112** (bytes 112–119, zero-based).
+Both comparisons have identical receiver windows, 112 identical leading
+bytes, and 54/55 equal aligned blocks. Both directions are SYN-anchored.
+Offset 304 remains identical in this contrast. This is strong causal
+evidence for a display-name-sensitive field at offset 112, **not** a
+decoded plaintext field, UUID location, or proof of a specific cipher.
+A prior stereo Pro/Ultra comparison also first diverged at offset 112;
+that observation alone cannot distinguish the other fields.
+
+Next: if appropriate, use a one-character change at the beginning of
+the original name (same length), then a longer name crossing an
+eight-character boundary and restore. Compare both directions, candidate
+record lengths, and all differing offsets. Variable-length encoding,
+prefix bytes, terminators, metadata fields and independent transforms
+remain possible. Verify actual reported display name before each capture.
+No raw records, speculative live writes or replay changes were made.
