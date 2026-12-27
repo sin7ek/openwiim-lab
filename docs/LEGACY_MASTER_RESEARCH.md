@@ -103,3 +103,17 @@ runs. This directly compares the older master name-sensitive regions
 with the existing Pro results. No replay or speculative live mutation.
 The legacy master route establishes interoperability but not an
 independent software identity or a simpler readable handshake.
+
+
+## Confirmed legacy device metadata
+
+Read-only local HTTP getStatusEx confirms Arylic S50A (project ARYLIC_S50A),
+hardware A31, firmware 4.6.415145, release 2022-04-27, branch
+A31_stable_4.6 and WMRM 4.2. The receiver reports WMRM 4.3/subversion 7.
+The observed normal group therefore verifies at least this particular
+cross-version master/receiver control pairing, not general compatibility
+or media playback. The legacy unit accepts the HTTP status API; its
+HTTPS handshake failed in the prior probe. The reported security
+version 2.0 and Wi-Fi authentication/encryption fields are separate
+metadata and do not identify the TCP 25012 control encoding.
+No identifiers, addresses or device-specific secrets published.
