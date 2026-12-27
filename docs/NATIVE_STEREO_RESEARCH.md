@@ -473,3 +473,24 @@ If changes remain local at each fixed length, that favors local block
 effects with length-dependent serialization, rather than a universal
 downstream chaining interpretation. No further packets were transmitted
 for this offline check.
+
+
+### Fixed-length eight/nine-character controls
+
+The owner returned the D/F/E/G comparison in the planned order:
+eight-character name contrasts (last character differing) and
+nine-character name contrasts (last character differing). D/F and
+E/G each share 120 leading bytes and 54 of 55 aligned blocks; only
+block 120–127 differs. Each of the four cross-length comparisons
+shares 120 leading bytes and 15/55 aligned blocks; every aligned block
+from offset 120 through 432 differs. All reported pairs have identical
+receiver windows and SYN anchoring in both directions.
+
+Combined with the six-character controls at offset 112, this establishes
+local name-sensitive block changes at multiple fixed string lengths,
+and length-dependent changes throughout the remaining window. It does
+not establish the exact serialization, cipher or key, and does not
+identify a UUID field. The next step is private offline analysis of
+the original A1/A2/B/A3/C/D/E/F/G captures to compare complete candidate
+records, block recurrence and field-alignment hypotheses, rather than
+more speculative live changes. Do not publish original payloads.
