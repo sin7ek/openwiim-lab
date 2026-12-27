@@ -121,3 +121,16 @@ with a short bounded hold and private writable runtime directory;
 then establish callback ABI and supported independent identity.
 Probe scripts and vendor binaries remain private; this update is
 documentation only.
+
+## Offline listener verification
+
+A five-second bounded hold with an isolated writable `/var/run` and
+QEMU syscall tracing verified successful bind/listen on TCP 24012 and
+25012 (backlog 16), bind on UDP 27002, and bind/listen on the local
+Unix IPC socket (backlog 5). Internal IPC processed an `ignore` message
+on shutdown and TCP accept calls were observed during internal teardown.
+Exit 0. No TCP 26001/UDP 26002 media listener observed in this run;
+media negotiation remains open. No external receiver, handshake or
+audio was sent; the network namespace remained isolated. The raw
+trace remains private. Next: independent loopback client tests and
+callback ABI validation before any physical receiver test.

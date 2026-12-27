@@ -2,6 +2,8 @@
 
 ## Unreleased — native control trace and research (2026-12-27)
 
+- Verify native WMRM isolated listeners with a five-second hold and private runtime directory: TCP 24012/25012, UDP 27002, local IPC, clean exit. No media or external receiver tested.
+
 - Record owner-verified isolated NUC MIPS emulation, direct WMRM 4.2 version call and native master init/deinit exit 0. TCP clock startup logged, local IPC bind failed. No receiver traffic or independent identity validation.
 
 - Document owner-supplied legacy A31 firmware inspection: two CRC-consistent rootfs images, native WMRM components and static TCP command send/receive references to Triple DES ECB wrappers. No captured-record decryption, firmware redistribution, live changes or current WiiM cipher verification.

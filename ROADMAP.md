@@ -44,7 +44,8 @@
 - [x] Inspect owner-supplied legacy A31 firmware offline; no firmware modification. See [A31 firmware research](docs/A31_FIRMWARE_RESEARCH.md).
 - [x] Identify legacy native WMRM TCP command cipher call references (3DES-ECB); current WiiM usage and captured record semantics not verified.
 - [x] Offline NUC QEMU native WMRM version call and bounded master init/deinit proof (exit 0); IPC bind not yet healthy.
-- [ ] Verify offline socket binds/listens and callback ABI; no live receiver yet.
+- [x] Verify offline socket binds/listens: TCP 24012/25012, UDP 27002, local IPC; clean exit.
+- [ ] Verify independent loopback client behavior and callback ABI; media listener and live receiver not yet tested.
 - [x] Isolated native stereo sender proof on a spare Mini using a recorded reference handshake (MP3/TCP; not LC3plus/UDP).
 - [ ] Establish generic sender support and integration after independent identity and timing validation
 

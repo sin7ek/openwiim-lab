@@ -75,3 +75,7 @@
   handle and deinit completed with exit 0 in an isolated sandbox. TCP
   clock/commander startup logs observed; local IPC bind failed. No live
   receiver, independent identity or playback tested. See A31 research.
+
+- Native emulation follow-up: isolated 5-second hold confirmed TCP
+  24012/25012 listen, UDP 27002 bind, local IPC bind/listen and teardown
+  exit 0. Media listener and external receiver remain unverified.
