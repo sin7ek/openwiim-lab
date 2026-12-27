@@ -624,3 +624,26 @@ Next: passively observe all relevant traffic between the NUC and spare
 receiver during one no-replay join, including any discovery requests;
 evaluate a standard own-identity UPnP description only if justified.
 No undocumented name argument or speculative control writes tested.
+
+
+### Additional discovery observation during SDK no-replay join
+
+A further SDK no-replay probe completed with 72 clock replies, no
+control records or audio, NUC master IP and empty UUID before
+disconnect; receiver reported standalone afterwards. A simultaneous
+60-second filtered Ethernet capture transcript (receiver host filter,
+TCP 24012/25012 excluded) reported 220 packets, no kernel drops.
+Nine TCP SYN requests were NUC-initiated HTTPS API connections to
+the receiver; no receiver-initiated TCP connection to the NUC on
+another port was observed. The receiver advertised its own
+_linkplay._tcp, Spotify Connect, AirPlay and RAOP mDNS names; the
+transcript also included one receiver-originated UDP packet to the
+reference Pro's SSDP port prior to the join, with unknown content.
+Some mirrored multicast packets are duplicates. No direct receiver
+request for a NUC name or UPnP description was visible. The host
+filter does not establish absence of other traffic on the network,
+and proactive discovery announcements/cached metadata remain possible.
+Next optional constrained test: resolve the observed _linkplay._tcp
+service schema, consider an explicitly original lab-name announcement
+without claiming vendor identity, and repeat no-replay join. Avoid
+speculative hidden fields or live encrypted record mutations.
