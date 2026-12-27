@@ -552,3 +552,15 @@ Do not infer a key, UUID location, plaintext or generic sender.
 The nine private raw captures remain outside Git. Four new matrix
 unit tests, 56 total Python tests and the existing JS smoke test
 passed. No network commands were issued by the implementation.
+
+
+### Additional vendor control SDK candidate
+
+The public MIT-licensed Linkplay2020/wiim Python control SDK uses
+`multiroom:JoinGroup:IP={leader_ip}:uuid={leader_uuid}` toward the
+follower, unlike the earlier JoinGroupMaster API without an explicit UUID.
+This is a distinct source-supported path to test (see SDK_RESEARCH.md).
+It does not establish a native sender or bypass the need for the opaque
+control exchange. A no-replay, no-audio test using the lab's own unused
+identifier and the existing isolation/safety checks is the next
+focused hardware experiment; no new device calls made here.
