@@ -703,3 +703,31 @@ tests, including loopback HTTP GET, rejection of extra paths and
 POST, UDN and Avahi metadata, pass; 60 total Python tests and the
 existing JS smoke test pass. Actual LAN advertisement and receiver
 response still need hardware verification.
+
+
+### Hardware test of the own-name metadata advertisement
+
+The temporary OpenSurround-Lab service published successfully on the
+NUC. The operator retrieved its HTTP description and resolved the
+own short ID and formatted UDN through _linkplay._tcp on port 59152.
+Avahi advertised both IPv4 and IPv6 and a loopback entry; only the
+explicit IPv4 HTTP bind is served. Two requests were logged from
+other peers (denied by the peer gate) and one local validation;
+no receiver HTTP request was reported in the supplied endpoint
+output. The mDNS advertisement intentionally omitted the vendor
+security capability. A corresponding isolated SDK no-replay join
+returned OK, 72 clock replies and the current 440-byte RX1, but the
+master UUID was empty throughout all reported snapshots. It remained
+grouped with NUC IP at the sampled post-disconnect checkpoint.
+No audio or master control records were sent.
+
+Thus the minimal own-name/UUID advertisement is operational for
+discovery but did not register a WMRM master identity. This is a
+bounded negative result, not a proof that all complete UPnP or
+vendor-specific discovery implementations are irrelevant. Stop the
+temporary advertisement and explicitly ungroup the spare receiver
+before restoring the reference master. Further discovery variations
+are deferred in favor of understanding TX1 serialization/encoding
+and obtaining supported native sender documentation. The observed
+post-disconnect behavior again precludes treating disconnect as
+guaranteed ungroup.

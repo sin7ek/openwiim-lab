@@ -92,7 +92,7 @@ These research milestones are not release-version commitments.
 - [x] M4b resolve Linkplay DNS-SD schema on eight devices: SRV 59152, bootid/upnp/security/MAC/uuid TXT, name as service instance.
 - [x] M4b verify plain HTTP /description.xml at advertised port 59152; contains friendlyName and both UDN and short ID.
 - [x] Implement optional metadata-only own-identity HTTP/mDNS probe (no control/audio, no vendor security claim).
-- [ ] Hardware-test temporary lab-name advertisement plus existing SDK no-replay join; observe receiver HTTP requests and UUID.
+- [x] Hardware-test temporary lab-name advertisement: own instance and HTTP description visible; SDK no-replay join still empty master UUID, no receiver HTTP request reported. Minimal metadata route negative; defer further variations.
 - [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
 - [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.

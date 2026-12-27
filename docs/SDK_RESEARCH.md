@@ -156,3 +156,5 @@ existing hardware without implementing a Spotify client?
 
 Research date 2026-12-27. No SDK acquired, no manufacturer contacted, and
 only read-only discovery queries executed on the owner's hardware.
+
+The minimal own-name mDNS/HTTP description probe was hardware-tested: the original lab identity resolved in discovery and served local XML, but the SDK no-replay join still reported an empty master UUID. No receiver HTTP request was reported. This does not rule out a complete vendor discovery implementation; further variants are deferred in favor of native TX1 research.
