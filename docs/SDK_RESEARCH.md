@@ -342,3 +342,15 @@ metadata, not a basis for guessing a URL or access code. No valid
 manifest or firmware was received. Continue via normally authorized
 update traffic or a vendor-provided research copy; keep the native
 WMRM library work independent.
+
+### WMRM configuration ABI verified on owner's NUC
+
+The owner ran tools/wmrm-config-probe.sh against the exact statically
+reviewed Arylic ELF in network-isolated QEMU/bubblewrap. It returned
+PASS: MP3=1, PCM=0, max_bitrate=320, invalid=1 rejected and value
+unchanged. The probe verifies the two-string wmrm_config call and reads
+the build-specific exported instance fields after each call. There was
+no wmrm_init call, network session or audio. PCM configuration acceptance
+does not establish PCM transport or receiver compatibility. The next
+step is to validate the runtime callback contract and own metadata
+path using the already working isolated initialization harness.
