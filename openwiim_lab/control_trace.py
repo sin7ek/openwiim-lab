@@ -61,7 +61,7 @@ class Direction:
                 raise ValueError("Control direction exceeds byte limit; filter capture.")
             self.segments.append(((seq + bool(flags & 2)) & MASK, data))
 
-    def reconstruct(self):
+    def reconstruct(self, *, full_prefix=False):
         anchored = self.syn is not None
         if not self.segments:
             return dict(syn_seen=anchored, segments=0, captured_bytes=0,
@@ -113,7 +113,7 @@ class Direction:
                     unique_bytes=unique, overlap_bytes=overlap,
                     conflicting_overlap=conflict, gap_bytes=gaps,
                     payload_segment_sizes=dict(Counter(len(b) for _, b in self.segments)),
-                    prefix_window_available=available), prefix[:WINDOW] if available else None
+                    prefix_window_available=available), (prefix if full_prefix else prefix[:WINDOW]) if available else None
 
 
 @dataclass
@@ -136,7 +136,7 @@ class Session:
             self.reset = True
 
 
-def capture(blob):
+def capture(blob, *, full_prefix=False):
     current = {}
     sessions = []
     for _, frame in packets(blob, max_capture=MAX_CAPTURE):
@@ -158,8 +158,8 @@ def capture(blob):
         session.observe(direction, seq, flags, data)
     reports, windows = [], []
     for idx, session in enumerate(sessions, 1):
-        rec, rx = session.receiver.reconstruct()
-        mas, tx = session.master.reconstruct()
+        rec, rx = session.receiver.reconstruct(full_prefix=full_prefix)
+        mas, tx = session.master.reconstruct(full_prefix=full_prefix)
         name = f"session_{idx}"
         reports.append(dict(session=name, initial_syn_seen=session.initial_syn is not None,
                             reset_seen=session.reset, fin_directions=len(session.fin_sides),

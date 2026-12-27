@@ -3,6 +3,7 @@
 ## Unreleased — native control trace and research (2026-12-27)
 
 - Add an optional offline TCP 25012 control trace CLI with SYN-aware session separation, bounded reassembly, overlap/gap reporting and redacted first-window comparisons. No live sender or web-service change.
+- Add offline handshake_trace CLI for candidate eight-byte marker recurrence and same-length record comparisons in reassembled control streams; no raw payload output or live sender.
 - Reanalyze seven private captures: confirm the stereo Pro/Ultra differential and isolate an additional single differing eight-byte block at offset 304 in three same-master theater sessions.
 
 - Record repeatable, audibly confirmed native MP3 playback (tone and local-file stereo) via a private isolated software-master experiment.

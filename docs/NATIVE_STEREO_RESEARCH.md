@@ -303,3 +303,70 @@ Home. Exact picker action timings and independent height playback remain
 unverified. Historical Linkplay A31 documentation references
 SDK offerings; a public current native WMRM transport SDK was not located.
 See [SDK research](SDK_RESEARCH.md) for sources, sanitized results and the next correlation test.
+
+
+## 10. Candidate control message framing — 2026-12-27
+
+New offline CLI: `python -m openwiim_lab.handshake_trace <private-pcap-files>`.
+It reuses the bounded TCP reassembly but examines the entire contiguous
+prefix instead of just the first 440 bytes. It requires both SYNs,
+conflict-free prefixes of at least 440 bytes, and an identical initial
+32-byte prefix. It derives a candidate eight-byte marker from the
+session itself, searches all offsets and reports only aligned occurrences,
+sizes and relative differing-block offsets. The final unbounded tail is
+never counted as a complete candidate record. This is not a decoder.
+
+Of 11 sessions in seven original private captures, five met those
+conditions. All five shared exactly one initial eight-byte marker and
+one initial 32-byte prefix. All ten eligible directions had the next
+marker at offset 440. The eight-byte marker also occurs at boundaries
+where the 32-byte prefix does not, including the 96-byte receiver
+responses. Candidate lengths were derived from the distance between
+markers in reassembled bytes, not TCP segment lengths.
+
+| Capture family (eligible sessions) | First master candidate sizes | First receiver candidate sizes |
+| --- | --- | --- |
+| Pro stereo (1) | 440, 240, 384, 168, 240 | 440, 96 |
+| Ultra stereo (1) | 440, 256, 384, 168 | 440, 96, 96 |
+| Ultra theater (3) | 440, 256, 792, 168 | 440, 96, 96 |
+
+The Pro's second and fifth master candidates (both 240 bytes) differ
+only at aligned offsets 120, 152 and 160, independently reproducing the
+known playback-record comparison. The common initial 32-byte prefix
+does not occur at every candidate boundary. Marker recurrence is useful
+framing evidence, not proof of a protocol delimiter; an internal
+occurrence could be a false boundary. Neither message type nor length
+encoding, encryption, field semantics or independent identity generation
+has been established. A successful sender must not be built by assuming
+these hypotheses are valid.
+
+### Controlled next capture matrix
+
+Use the owner's existing authorized port mirror, a single spare receiver,
+real reference masters and the normal WiiM app. Start capture before
+grouping; ensure the receiver starts standalone, keep playback stopped
+and volume low. Capture only TCP 25012 between the chosen pair. Repeat
+identical Pro-to-Mini joins twice (A1/A2); then, if convenient, change only
+the Pro's display name temporarily using its normal UI, make a third
+capture (B), and restore the original name. Keep the receiver, firmware,
+mode, source and other settings constant. If practical, repeat once after
+restoring the name (A3). Compare actual topology readback and both TCP
+directions. A second real master with the same receiver/configuration
+is a separate identity contrast, not equivalent to a rename. A rename
+does not change hardware identity and may not alter the WMRM bytes.
+
+Examples (substitute local private capture paths):
+```sh
+python3 -m openwiim_lab.control_trace A1.pcap A2.pcap B.pcap A3.pcap
+python3 -m openwiim_lab.handshake_trace A1.pcap A2.pcap B.pcap A3.pcap
+```
+
+Record whether the initial 440-byte identity-bearing window and offset
+304 remain stable, change only for B, or vary across identical joins.
+No speculative live field writes, identity replay or audio required.
+Do not place raw captures, IDs, replay bytes or local filenames in Git.
+The new tool's tests cover candidate intervals across TCP segmentation,
+short-prefix markers, missing SYNs, mismatched shared prefix, unaligned
+occurrence, tail handling, marker bounds and gaps. All 52 Python tests
+and existing JS mock-DOM smoke test pass; seven private PCAPs processed
+offline. No device commands were issued by this implementation.

@@ -79,7 +79,9 @@ These research milestones are not release-version commitments.
 - [x] M3: recognizable stereo music from a local FLAC source transcoded to MP3.
 - [x] M4a: isolate identity registration to first 440-byte outbound record; no-replay Join API and SearchGroup controls verified.
 - [x] M4b offline baseline: SYN-aware TCP 25012 window comparisons, including a one-block difference at offset 304 across three same-master theater sessions.
-- [ ] M4b: identify the offset-304 field, decode control framing and generate a valid independent master identity; distinguish firmware and app roles.
+- [x] M4b candidate framing: common eight-byte marker across five SYN-anchored bidirectional sessions; recover Pro stereo candidate record sizes and distinguish Ultra stereo/theater sequences.
+- [ ] M4b controlled capture matrix: repeated identical joins, temporary display-name contrast and restore; establish whether identity-bearing first record and offset 304 change reproducibly.
+- [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
 - [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.
 - [ ] M5: bounded continuous realtime streaming, teardown and recovery.
 - [ ] M6: native lossless transport investigation; separate from verified MP3 and offline LC3plus.
