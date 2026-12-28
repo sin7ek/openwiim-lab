@@ -18,7 +18,7 @@ from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as
 from .group_control import profile_plan, activation_command, verified, uuid_key
 from .research import (PROBES, summarize, preview_height_pair, plan_height_create,
                        verify_height_create, backup_profiles, plan_height_delete, verify_height_delete)
-from . import firmware, transport
+from . import firmware, transport, ota_capture
 
 STATIC = Path(__file__).parent / "static"
 
@@ -358,8 +358,7 @@ def create_app(db_path=None):
             status = await network.command(d["ip"], d["scheme"], STATUS_COMMAND)
             return firmware.summarize(d, *reports, identity=status)
 
-    @app.post("/api/transport/analyze")
-    async def transport_analyze(request: Request):
+    async def read_capture(request):
         if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
             raise HTTPException(415, "Send a classic PCAP as application/octet-stream.")
         raw = bytearray()
@@ -367,9 +366,23 @@ def create_app(db_path=None):
             if len(raw) + len(chunk) > transport.MAX_CAPTURE:
                 raise HTTPException(413, "Capture exceeds 16 MiB.")
             raw.extend(chunk)
+        return bytes(raw)
+
+    @app.post("/api/firmware/ota-capture")
+    async def firmware_ota_capture(request: Request):
+        raw = await read_capture(request)
         try:
             async with lock:
-                return await asyncio.to_thread(transport.analyze, bytes(raw))
+                return await asyncio.to_thread(ota_capture.analyze, raw)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/transport/analyze")
+    async def transport_analyze(request: Request):
+        raw = await read_capture(request)
+        try:
+            async with lock:
+                return await asyncio.to_thread(transport.analyze, raw)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 

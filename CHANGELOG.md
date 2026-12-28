@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 — 2026-12-28
+
+- Add offline PCAP OTA hostname discovery (DNS and TLS SNI), bounded input and redacted JSON export. No URL reconstruction, decryption or network requests.
+
 ## 0.5.0 — 2026-12-28
 
 - Add preview/confirm deletion of inactive lab-named 5.1.2 role-13 profiles, full-list backup, stale-state refusal, one write and exact readback. Hardware verification remains open.

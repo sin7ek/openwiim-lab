@@ -65,6 +65,16 @@ downloadButton("downloadHeightCreate","height-create",()=>downloads.heightCreate
 downloadButton("downloadResearch","height-research",()=>downloads.research);
 downloadButton("downloadHeight","height-preview",()=>downloads.height);
 function resultRows(results=[]){let by=new Map(results.map(r=>[r.command,r]));$("scanRows").replaceChildren(...catalog.map(c=>{let r=by.get(c.command),tr=el("tr"),cmd=el("td"),button=el("button",c.command,"table-btn");button.onclick=()=>{$("scanOutput").textContent=pretty(r||c)};cmd.append(button);let tag=el("span",r?r.outcome:"Not tested","tag "+(r?.outcome||"")),td=el("td");td.append(tag);tr.append(cmd,el("td",c.category),el("td",c.description),td,el("td",r?r.elapsed_ms+" ms":"—"));return tr}))}
+$("otaCaptureRead").onclick=()=>run("Analyzing OTA hosts…",async()=>{
+ const file=$("otaCaptureFile").files?.[0];
+ if(!file||file.size>16*1024*1024)throw Error("Choose a classic PCAP up to 16 MiB.");
+ const response=await fetch("/api/firmware/ota-capture",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});
+ const result=await response.json();if(!response.ok)throw Error(result.detail||"Capture analysis failed");
+ downloads.otaCapture=result;
+ $("otaCaptureRows").replaceChildren(...result.hosts.map(x=>{const tr=el("tr");tr.append(el("td",x.host,"code"),el("td",x.dns_queries),el("td",x.tls_client_hellos),el("td",x.classification));return tr}));
+ $("otaCaptureNote").textContent=result.packet_count+" packets · "+result.limitations;
+});
+downloadButton("otaCaptureExport","ota-hosts",()=>downloads.otaCapture);
 const firmwareResults=new Map();
 function renderFirmware(){
  const items=[...firmwareResults.entries()];

@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.5.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.5.1** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -72,6 +72,12 @@ Firmware explorer now reports the advertised hardware, release, WMRM version,
 sub-version, capability value and OTA API/interface version. The redacted JSON
 export excludes addresses and identifiers. These fields are not proof of
 cross-version synchronization or codec support.
+
+Firmware explorer also accepts a classic Ethernet PCAP for bounded offline OTA
+host discovery (DNS queries and complete TLS ClientHello SNI). Only selected
+vendor/cloud domain suffixes are shown and opaque IDs are masked. No URLs,
+credentials, IP addresses, decryption or live queries; host evidence alone does
+not prove a firmware download.
 
 ## Group audio delay (experimental)
 
