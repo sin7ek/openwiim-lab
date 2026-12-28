@@ -131,3 +131,8 @@ These research milestones are not release-version commitments.
 - [ ] Request/inspect authorized Linkplay or WiiM developer SDK and WMRM master/transport documentation; identify supported platforms, codec and licensing scope.
 - [ ] Compare SDK capabilities against our independent-receiver/sync requirements and the existing pywiim control track.
 - See [SDK research](docs/SDK_RESEARCH.md).
+
+## Firmware archive cross-reference
+
+- Compare advertised WMRM versions to static ELF code families from OpenLinkplay Lab. The A31 v4.2 library has been observed with identical machine code across several OEM build dates; this is not evidence of v4.3 compatibility.
+- Validate 5.1.2 profile deletion on an inactive test profile, with backup and readback.

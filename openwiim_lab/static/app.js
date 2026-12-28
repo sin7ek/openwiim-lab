@@ -68,7 +68,7 @@ function resultRows(results=[]){let by=new Map(results.map(r=>[r.command,r]));$(
 const firmwareResults=new Map();
 function renderFirmware(){
  const items=[...firmwareResults.entries()];
- $("firmwareRows").replaceChildren(...items.map(([ip,r])=>{let tr=el("tr");tr.append(el("td",devices.find(d=>d.ip===ip)?.name||ip),el("td",r.ota_firmware||r.reported_firmware||"Unknown"),el("td",r.images?.map(i=>i.name+": "+i.version).join(", ")||"None reported"),el("td",r.status_code??r.status_outcome??r.error??"Unknown"));return tr}));
+ $("firmwareRows").replaceChildren(...items.map(([ip,r])=>{let tr=el("tr");tr.append(el("td",devices.find(d=>d.ip===ip)?.name||ip),el("td",r.ota_firmware||r.reported_firmware||"Unknown"),el("td",[r.capabilities?.hardware,r.capabilities?.Release].filter(Boolean).join(" · ")||"—"),el("td",[r.capabilities?.wmrm_version,r.capabilities?.wmrm_sub_ver].filter(Boolean).join(" / ")||"—"),el("td",r.capabilities?.wmrm_capability??"—"),el("td",[r.capabilities?.ota_api_ver,r.capabilities?.ota_interface_ver].filter(Boolean).join(" / ")||"—"),el("td",r.images?.map(i=>i.name+": "+i.version).join(", ")||"None reported"),el("td",r.status_code??r.status_outcome??r.error??"Unknown"));return tr}));
  downloads.firmware=items.map(([,r],i)=>({player:"Player "+(i+1),...r}));
  $("firmwareRaw").textContent=pretty(downloads.firmware);
 }
@@ -141,8 +141,28 @@ function renderGroup(sample){
  if(groupControl&&!current&&["ungrouped","multiroom","home_theater"].includes(t.mode)&&p.group_id&&[0,3].includes(Number(p.group_type))&&Array.isArray(p.slavelist)&&p.slavelist.length&&p.slavelist.every(m=>m&& (Number(p.group_type)===3?(heightControl?[3,10,13]:[3,10]).includes(Number(m.channel)):Number(m.channel)===-1))){
   let b=el("button","Activate");b.onclick=()=>activateProfile(sample,p);actions.append(b);
  }
+ if(profileWrite&&!current&&hasHeight&&/^OpenWiiM 5\.1\.2/i.test(p.group_name||"")&&["ungrouped","multiroom","home_theater"].includes(t.mode)&&p.group_id){
+  let b=el("button","Delete test profile");b.onclick=()=>deleteProfile(sample,p);actions.append(b);
+ }
  row.append(left,actions);profileRoot.append(row)}
  $("groupRaw").textContent=pretty(sample.raw);
+}
+async function deleteProfile(sample,profile){
+ if(busy||groupMonitor.activating||$("groupDevice").value!==sample.device.ip)return;
+ groupMonitor.activating=true;stopGroupMonitor();groupMonitor.generation++;groupControls();
+ try{await run("Previewing profile deletion…",async()=>{
+   if(groupMonitor.pending){try{await groupMonitor.pending}catch(_){}}
+   const req={ip:sample.device.ip,group_id:profile.group_id};
+   const preview=await api("research/height-delete-preview",req);
+   if(!confirm("Delete saved test profile '"+preview.profile.group_name+"' from "+sample.device.name+"? "+preview.remaining_count+" profiles remain. A full backup will be saved. No activation or ungroup command will be sent."))return;
+   const result=await api("research/height-delete",{...req,revision:preview.revision,confirm:true});
+   downloads.activation=result;$("activationOutput").textContent=pretty(result);
+   if($("groupDevice").value===sample.device.ip){
+     groupMonitor.last=result.after;groupMonitor.signature=JSON.stringify(result.after.signature);renderGroup(result.after);
+     groupStatus(result.verified&&result.topology_unchanged?"Deletion verified; other profiles retained.":"Readback not fully verified; inspect backup/result.",!(result.verified&&result.topology_unchanged));
+   }
+   if(!result.verified||!result.topology_unchanged)throw Error("Deletion or topology not verified. No retry or restore was sent.");
+ });}finally{groupMonitor.activating=false;groupControls();}
 }
 async function activateProfile(sample,profile){
  if(busy||groupMonitor.activating){groupStatus("Another operation is in progress. Try again when ready.",true);return;}

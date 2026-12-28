@@ -152,3 +152,61 @@ class ResearchTests(unittest.TestCase):
             r,writes=self.exercise_create(**kwargs)
             self.assertEqual(r.status_code,code)
             self.assertEqual(writes,[])
+
+class DeleteTests(unittest.TestCase):
+    def exercise(self, *, active=False, confirm=True, stale=False, enabled=True, corrupt=False, bad_name=False, backup_fail=False):
+        actual=deepcopy(SAVED)
+        candidate={"group_id":"height", "group_name":"OpenWiiM 5.1.2 - Spare", "group_type":3,
+                   "slavelist":[{"uuid":"spare","channel":13}]}
+        if bad_name:candidate["group_name"]="Official theater"
+        actual["grouplist"].append(candidate)
+        if active:actual["current_group_id"]="height"
+        writes=[]
+        async def command(ip, scheme, name):
+            if name==STATUS_COMMAND:return report({"group":"0"})
+            if name=="multiroom:getSlaveList":return report({"group_type":-1,"slaves":0,"slave_list":[]})
+            self.assertEqual(name,SAVED_COMMAND)
+            return report(deepcopy(actual))
+        async def save(ip, scheme, payload):
+            self.assertEqual(len(list((Path(tmp)/"profile-backups").glob("height-delete-*.json"))),1)
+            writes.append(deepcopy(payload))
+            actual.clear();actual.update(deepcopy(payload))
+            if corrupt:actual["grouplist"].pop()
+            return report("OK","acknowledged")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{
+            "OPENWIIM_GROUP_CONTROL":"1","OPENWIIM_HEIGHT_CONTROL":"1",
+            "OPENWIIM_PROFILE_WRITE":"1" if enabled else "0","OPENWIIM_PASSWORD":""}), \
+            patch.object(network,"identify",AsyncMock(return_value=LEADER.copy())), \
+            patch.object(network,"command",side_effect=command), \
+            patch.object(network,"save_profile_list",side_effect=save),patch("openwiim_lab.app.asyncio.sleep",new=AsyncMock()):
+            with TestClient(create_app(tmp+"/test.sqlite3"),base_url="http://localhost") as client:
+                self.assertEqual(client.post("/api/devices",json={"ip":LEADER["ip"]}).status_code,200)
+                req={"ip":LEADER["ip"],"group_id":"height"}
+                preview=client.post("/api/research/height-delete-preview",json=req)
+                if preview.status_code!=200:return preview,writes
+                self.assertEqual(preview.json()["writes_sent"],0)
+                if stale:actual["grouplist"][0]["group_name"]="Edited"
+                if backup_fail:Path(tmp,"profile-backups").touch()
+                r=client.post("/api/research/height-delete",json={**req,"revision":preview.json()["revision"],"confirm":confirm})
+                return r,writes
+
+    def test_delete_verified_and_preserves_every_other_profile(self):
+        r,writes=self.exercise()
+        self.assertEqual(r.status_code,200)
+        self.assertTrue(r.json()["verified"])
+        self.assertTrue(r.json()["topology_unchanged"])
+        self.assertFalse(r.json()["activation_sent"])
+        self.assertEqual(writes,[SAVED])
+
+    def test_delete_guards(self):
+        for kwargs,code in [({"active":True},409),({"bad_name":True},409),({"stale":True},409),
+                            ({"enabled":False},403),({"confirm":False},403),({"backup_fail":True},500)]:
+            with self.subTest(kwargs=kwargs):
+                r,writes=self.exercise(**kwargs)
+                self.assertEqual(r.status_code,code)
+                self.assertEqual(writes,[])
+
+    def test_bad_readback_no_retry(self):
+        r,writes=self.exercise(corrupt=True)
+        self.assertFalse(r.json()["verified"])
+        self.assertEqual(len(writes),1)

@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.4.4** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.5.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -55,6 +55,23 @@ HTTP Basic authentication without TLS does not encrypt credentials; SSH forwardi
 - Local SQLite observations keyed by IP, firmware and command; raw JSON export and individual result downloads from each research view.
 - Responsive web UI, with Manrope / IBM Plex Mono font stacks and system fallback; no remote assets.
 - Single-process service; no background scans or device changes by default.
+
+## Remove an experimental 5.1.2 profile
+
+With the existing group/height/profile-write opt-ins enabled, open Group explorer,
+select the leader and read saved profiles. **Delete test profile** appears only
+for inactive Home Theater profiles named `OpenWiiM 5.1.2…` containing role 13.
+Activate a different profile first if necessary. A fresh preview and explicit
+confirmation precede a single full-list save. The original list is backed up
+beside the database under `profile-backups/`; the remaining entries and active
+topology are read back. No activation, ungroup, automatic retry or rollback is
+sent. This is tested with mocked device responses; hardware deletion is not yet
+verified. Keep the backup if a readback is inconclusive.
+
+Firmware explorer now reports the advertised hardware, release, WMRM version,
+sub-version, capability value and OTA API/interface version. The redacted JSON
+export excludes addresses and identifiers. These fields are not proof of
+cross-version synchronization or codec support.
 
 ## Group audio delay (experimental)
 

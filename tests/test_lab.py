@@ -99,7 +99,7 @@ class AppTests(unittest.TestCase):
             self.client.post("/api/devices",json={"ip":DEVICE["ip"]})
             result=self.client.post("/api/firmware",json={"ip":DEVICE["ip"]})
             self.assertEqual(result.status_code,200)
-            self.assertEqual([x.args[2] for x in cmd.call_args_list],["getMvRemoteUpdateDeviceOtaInfo","getMvRemoteUpdateStatus"])
+            self.assertEqual([x.args[2] for x in cmd.call_args_list],["getMvRemoteUpdateDeviceOtaInfo","getMvRemoteUpdateStatus","getStatusEx"])
             self.assertEqual(result.json()["writes_sent"],0)
 
     def test_discovery_scan_snapshots_and_export(self):

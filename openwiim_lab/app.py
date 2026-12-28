@@ -17,7 +17,7 @@ from .store import Store, state_diff, now
 from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as_dict, integer
 from .group_control import profile_plan, activation_command, verified, uuid_key
 from .research import (PROBES, summarize, preview_height_pair, plan_height_create,
-                       verify_height_create, backup_profiles)
+                       verify_height_create, backup_profiles, plan_height_delete, verify_height_delete)
 from . import firmware, transport
 
 STATIC = Path(__file__).parent / "static"
@@ -45,6 +45,10 @@ class HeightCreateRequest(HeightPreviewRequest):
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     name: str = Field(min_length=1, max_length=64)
     confirm: bool = False
+
+
+class HeightDeleteRequest(ActivateRequest):
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class Console(Target):
@@ -289,12 +293,70 @@ def create_app(db_path=None):
                     "proposed_profile": proposal, "after": after, "write": write,
                     "writes_sent": 1, "activation_sent": False}
 
+    async def delete_plan(req, revision=None):
+        leader = await research_identity(req.ip)
+        sample = await group_sample(leader)
+        status = as_dict(sample["raw"][STATUS_COMMAND])
+        if (not status or integer(status.get("group")) != 0
+                or sample["topology"]["mode"] not in ("ungrouped", "multiroom", "home_theater")):
+            raise HTTPException(409, "Selected device is not a confirmed group leader.")
+        if any(m.get("group_channel") == 13 for m in sample["topology"]["members"]):
+            raise HTTPException(409, "A height-pair group is active. Activate a normal profile before deletion.")
+        saved = sample["raw"][SAVED_COMMAND]
+        try:
+            payload, selected, digest = plan_height_delete(leader, saved, req.group_id, revision)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return leader, sample, payload, selected, digest
+
+    @app.post("/api/research/height-delete-preview")
+    async def height_delete_preview(req: ActivateRequest):
+        async with lock:
+            _, sample, payload, selected, digest = await delete_plan(req)
+            return {"revision": digest, "profile": selected, "remaining_count": len(payload["grouplist"]),
+                    "original_saved_response": as_dict(sample["raw"][SAVED_COMMAND]), "writes_sent": 0}
+
+    @app.post("/api/research/height-delete")
+    async def height_delete(req: HeightDeleteRequest):
+        if not profile_write or not req.confirm:
+            raise HTTPException(403, "Enable group, height and profile-write control and explicitly confirm.")
+        async with lock:
+            leader, sample, payload, selected, _ = await delete_plan(req, req.revision)
+            before = as_dict(sample["raw"][SAVED_COMMAND])
+            latest = await network.command(leader["ip"], leader["scheme"], SAVED_COMMAND)
+            if as_dict(latest) != before:
+                raise HTTPException(409, "Saved profiles changed. Preview the deletion again.")
+            try:
+                backup = backup_profiles(store.path.parent / "profile-backups", before, leader, selected,
+                                         operation="height-delete")
+            except OSError as exc:
+                raise HTTPException(500, "Could not persist a profile backup; no save sent.") from exc
+            try:
+                write = await network.save_profile_list(leader["ip"], leader["scheme"], payload)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            ok = False
+            for _ in range(3):
+                await asyncio.sleep(1)
+                after = await group_sample(leader)
+                ok = verify_height_delete(before, as_dict(after["raw"][SAVED_COMMAND]), req.group_id)
+                if ok:
+                    break
+            topology_keys = ("mode", "group_type", "leader_uuid", "member_count", "members")
+            # Members in the signature omit volatile volume and mute.
+            unchanged = all(sample["signature"][k] == after["signature"][k] for k in topology_keys)
+            return {"verified": ok, "topology_unchanged": unchanged,
+                    "outcome": "verified" if ok and unchanged else "unverified",
+                    "backup_file": backup, "deleted_profile": selected, "after": after,
+                    "write": write, "writes_sent": 1, "activation_sent": False}
+
     @app.post("/api/firmware")
     async def firmware_info(req: Target):
         async with lock:
             d = await research_identity(req.ip)
             reports = [await network.command(d["ip"], d["scheme"], cmd) for cmd in firmware.COMMANDS]
-            return firmware.summarize(d, *reports)
+            status = await network.command(d["ip"], d["scheme"], STATUS_COMMAND)
+            return firmware.summarize(d, *reports, identity=status)
 
     @app.post("/api/transport/analyze")
     async def transport_analyze(request: Request):

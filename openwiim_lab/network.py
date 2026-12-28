@@ -98,7 +98,7 @@ async def command(ip, scheme, name):
 
 
 async def save_profile_list(ip, scheme, payload):
-    """Fixed raw POST for an explicit full-list append; no retries or redirects."""
+    """Fixed raw POST for an explicit full-list edit; no retries or redirects."""
     ip = local_ip(ip)
     if scheme not in ("http", "https"):
         raise ValueError("Invalid protocol.")

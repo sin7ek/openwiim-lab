@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 — 2026-12-28
+
+- Add preview/confirm deletion of inactive lab-named 5.1.2 role-13 profiles, full-list backup, stale-state refusal, one write and exact readback. Hardware verification remains open.
+- Add redacted hardware, release, WMRM and OTA capability comparison for registered players.
+
 ## Unreleased — native control trace and research (2026-12-27)
 
 - Add experimental group audio delay (`leadtime`) catalog read and optional pywiim CLI, including scalar/object response normalization and explicitly confirmed compare-before-write/readback. Actual setter behavior and delay units/range remain unverified; no web write enabled.

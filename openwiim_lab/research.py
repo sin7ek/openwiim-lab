@@ -150,11 +150,42 @@ def verify_height_create(before, after, proposal):
         return False
 
 
-def backup_profiles(directory, saved, leader, proposal):
+def plan_height_delete(leader, saved_report, group_id, revision=None):
+    """Only remove an inactive, explicitly lab-named role-13 profile."""
+    saved = as_dict(saved_report)
+    indexed = profile_index(saved)
+    selected = indexed.get(group_id)
+    if selected is None or group_id == saved["current_group_id"]:
+        raise ValueError("Select an existing inactive profile; activate another profile first.")
+    members = selected.get("slavelist")
+    if (not str(selected.get("group_name", "")).casefold().startswith("openwiim 5.1.2")
+            or integer(selected.get("group_type")) != 3 or not isinstance(members, list)
+            or not any(isinstance(m, dict) and integer(m.get("channel")) == 13 for m in members)):
+        raise ValueError("Only OpenWiiM 5.1.2 role-13 test profiles may be deleted.")
+    digest = hashlib.sha256(json.dumps([saved, leader["ip"], leader["uuid"], group_id],
+                                       sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if revision is not None and revision != digest:
+        raise ValueError("Profile list changed. Preview the deletion again.")
+    payload = deepcopy(saved)
+    payload["grouplist"] = [p for p in payload["grouplist"] if p["group_id"] != group_id]
+    return payload, deepcopy(selected), digest
+
+
+def verify_height_delete(before, after, group_id):
+    try:
+        old, new = profile_index(before), profile_index(after)
+        return (group_id in old and group_id not in new
+                and new == {k:v for k,v in old.items() if k != group_id}
+                and before["current_group_id"] == after["current_group_id"])
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def backup_profiles(directory, saved, leader, proposal, operation="height-create"):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    name = "height-create-" + str(uuid4()) + ".json"
+    name = operation + "-" + str(uuid4()) + ".json"
     path = directory / name
-    record = {"leader":leader, "original_saved_response":saved, "proposed_profile":proposal}
+    record = {"leader":leader, "original_saved_response":saved, "proposed_profile":proposal, "operation":operation}
     with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as f:
         json.dump(record, f, indent=2)
         f.write("\n")
