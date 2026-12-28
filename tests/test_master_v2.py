@@ -7,6 +7,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("master_v2", REPO / "tools/master-v2.py")
@@ -83,6 +84,29 @@ class MasterV2Tests(unittest.TestCase):
             self.assertFalse(report["runs"][0]["receiver_sync_verified"])
             with self.assertRaises(FileExistsError):
                 v2.report_write(file, {})
+
+    def test_idle_none_preflight(self):
+        status = {"DeviceName":"TestReceiver","group":"0"}
+        player = {"status":"none","vol":"35","mute":"0","curpos":"0","totlen":"0"}
+        base = SimpleNamespace(api=lambda ip, cmd: json.dumps(
+            status if cmd == "getStatusEx" else player))
+        self.assertEqual(v2.preflight(base,"192.168.1.50","TestReceiver"),35)
+        for key, value in (("status","play"), ("status","pause"), ("status","loading"),
+                           ("status","unknown"), ("curpos","1"), ("totlen","5"),
+                           ("mute","1")):
+            before = player[key]
+            player[key] = value
+            with self.assertRaises(RuntimeError):
+                v2.preflight(base,"192.168.1.50","TestReceiver")
+            player[key] = before
+        status["group"] = "1"
+        with self.assertRaises(RuntimeError):
+            v2.preflight(base,"192.168.1.50","TestReceiver")
+        status["group"] = "0"
+        player["status"] = "stop"
+        self.assertEqual(v2.preflight(base,"192.168.1.50","TestReceiver"),35)
+        with self.assertRaises(RuntimeError):
+            v2.preflight(base,"192.168.1.50","WrongName")
 
     def test_scope_and_plan(self):
         self.assertEqual(v2.is_local_private("192.168.50.10"),"192.168.50.10")

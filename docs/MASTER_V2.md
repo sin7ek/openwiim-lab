@@ -24,7 +24,7 @@ vendor firmware. It is not a WMRM 4.3 implementation.
   multi-receiver streams, shared hardware clock or acoustic synchronization
   has been established**. Do not start multiple native backends on the same
   address: the native service has fixed listener ports.
-- Named, idle, standalone receiver preflight; no automatic volume API writes
+- Named, idle, standalone receiver preflight (status stop, or none with zero position and duration); no automatic volume API writes
   or firmware changes. The group advertises the receiver's current volume.
   Conservative default test ceiling 60%; choose a comfortable low listening
   level manually. Join is explicit; check group teardown in WiiM Home.

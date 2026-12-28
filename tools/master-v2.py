@@ -7,6 +7,7 @@ multi-channel router is real but offline; live transport is one receiver.
 """
 import argparse
 import array
+import base64
 import fcntl
 import importlib.util
 import ipaddress
@@ -196,6 +197,28 @@ def is_local_private(value):
     return str(ip)
 
 
+def preflight(base, ip, name):
+    """Allow a stopped player or an explicitly empty 'none' state.
+    Never accept playing, paused, loading, unknown or grouped devices."""
+    status = json.loads(base.api(ip, "getStatusEx"))
+    player = json.loads(base.api(ip, "getPlayerStatusEx"))
+    names = {name, base64.b64encode(name.encode()).decode()}
+    if not name or status.get("DeviceName") not in names:
+        raise RuntimeError("Unexpected DeviceName; verify receiver IP and name")
+    group = str(status.get("group"))
+    state = player.get("status")
+    idle_none = state == "none" and all(
+        str(player.get(k)) == "0" for k in ("curpos", "totlen")
+    )
+    if group != "0" or not (state == "stop" or idle_none):
+        raise RuntimeError(f"Receiver must be standalone and idle (group={group}, status={state})")
+    volume = int(player["vol"])
+    if not 0 <= volume <= 100 or str(player.get("mute")) != "0":
+        raise RuntimeError("Receiver muted or invalid volume; set volume manually and unmute")
+    print(f"Preflight PASS: named receiver standalone, status={state}, volume={volume}%", flush=True)
+    return volume
+
+
 def build(base, args, work, root, volume):
     tools = {name: shutil.which(name) for name in
              ("mipsel-linux-gnu-gcc", "qemu-mipsel", "bwrap", "timeout", "cat")}
@@ -253,7 +276,7 @@ def run(args, work, result):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as local:
         local.bind((args.master, 0))  # verify master IP belongs to this NUC
     root = args.root.expanduser().resolve()
-    volume = base.preflight(args.receiver, args.receiver_name)
+    volume = preflight(base, args.receiver, args.receiver_name)
     if volume > args.max_volume:
         raise RuntimeError("Receiver volume exceeds the configured test limit; use the app to lower it")
     tools, exe = build(base, args, work, root, volume)
@@ -306,7 +329,7 @@ def run(args, work, result):
         if not ready.wait(8):
             raise RuntimeError("No master init, join not attempted")
         time.sleep(2)
-        if base.preflight(args.receiver, args.receiver_name) != volume:
+        if preflight(base, args.receiver, args.receiver_name) != volume:
             raise RuntimeError("Receiver volume changed during build; rerun")
         if proc.poll() is not None:
             raise RuntimeError("Master stopped before join")
