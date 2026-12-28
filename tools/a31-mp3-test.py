@@ -63,7 +63,9 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
-def assembly(text, bitrate, master_volume=5, sample_rate=RATE, pacing='relative'):
+def assembly(text, bitrate, master_volume=5, sample_rate=RATE, pacing='relative', codec='mp3'):
+    if codec not in ('mp3', 'pcm'):
+        raise ValueError('unsupported codec')
     if sample_rate not in (44100, 48000):
         raise ValueError('unsupported sample rate')
     if pacing == 'absolute':
@@ -92,8 +94,9 @@ def assembly(text, bitrate, master_volume=5, sample_rate=RATE, pacing='relative'
     if not 0 <= master_volume <= 100:
         raise ValueError('unsupported master volume')
     text = replace_once(text, '    .org node+204\n    .word 5', f'    .org node+204\n    .word {master_volume}')
-    text = replace_once(text, '.asciz "pcm"', '.asciz "mp3"')
-    text = replace_once(text, '    la $a0,pcm_params',
+    if codec == "mp3":
+        text = replace_once(text, '.asciz "pcm"', '.asciz "mp3"')
+        text = replace_once(text, '    la $a0,pcm_params',
         '''    la $a0,bitrate_key
     la $a1,bitrate_value
     lw $25,%call16(wmrm_config)($gp)
@@ -103,7 +106,7 @@ def assembly(text, bitrate, master_volume=5, sample_rate=RATE, pacing='relative'
     bnez $v0,failed
     nop
     la $a0,pcm_params''')
-    text = replace_once(text, 'codec_value:\n    .asciz "mp3"',
+        text = replace_once(text, 'codec_value:\n    .asciz "mp3"',
         f'codec_value:\n    .asciz "mp3"\nbitrate_key:\n    .asciz "max_bitrate"\nbitrate_value:\n    .asciz "{bitrate}"')
     # Observe the real global mode after stream startup/writes, not just config return.
     # A mismatch is a failed experiment, not evidence that output is MP3.
@@ -135,6 +138,13 @@ encoder_other_msg:
     .ascii "ENCODER MODE NOT ONE\\n"
 write_ok:
 ''')
+    if codec == "pcm":
+        text = replace_once(text, "    li $t2,1\n    beq $t1,$t2,encoder_one",
+                            "    li $t2,0\n    beq $t1,$t2,encoder_one")
+        text = replace_once(text, "    li $a2,21\n    li $v0,4004\n    syscall\n    b encoder_checked",
+                            "    li $a2,22\n    li $v0,4004\n    syscall\n    b encoder_checked")
+        text = replace_once(text, 'ENCODER MODE 1\\n', 'ENCODER MODE 0\\n')
+        text = replace_once(text, 'ENCODER MODE NOT ONE\\n', 'ENCODER MODE NOT ZERO\\n')
     return text
 
 
@@ -333,3 +343,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

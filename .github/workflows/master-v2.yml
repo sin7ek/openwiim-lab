@@ -17,4 +17,6 @@ jobs:
         run: |
           python3 tools/master-v2.py test --seconds 12 --sample-rate 44100 --report /tmp/44100.json
           python3 tools/master-v2.py test --seconds 12 --sample-rate 48000 --renderer precise --report /tmp/48000.json
-          python3 tools/master-v2.py compare /tmp/44100.json /tmp/48000.json
+          python3 tools/master-v2.py test --seconds 12 --sample-rate 44100 --codec pcm --renderer precise --pacing absolute --sink discard --queue-probe --queue-frames 8192 --report /tmp/pcm44100.json
+          python3 tools/master-v2.py test --seconds 12 --sample-rate 48000 --codec pcm --renderer precise --pacing absolute --sink discard --queue-probe --queue-frames 8192 --report /tmp/pcm48000.json
+          python3 tools/master-v2.py compare /tmp/44100.json /tmp/48000.json /tmp/pcm44100.json /tmp/pcm48000.json

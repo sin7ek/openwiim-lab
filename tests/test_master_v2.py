@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("master_v2", REPO / "tools/master-v2.py")
@@ -67,6 +68,55 @@ class MasterV2Tests(unittest.TestCase):
                     self.assertEqual("mv2_consume(" in c, renderer=="precise")
                     self.assertEqual("int lab_pace(" in c,pacing=="absolute")
                     self.assertIn("void mv2_report(void)",c)
+
+    def test_pcm_mode_generation_and_original_library(self):
+        base = v2.baseline()
+        for rate in v2.RATES:
+            for pacing in ("relative","absolute"):
+                a = v2.generated_assembly(base,rate,None,35,pacing,"pcm")
+                self.assertIn('codec_value:\n    .asciz "pcm"',a)
+                self.assertNotIn("max_bitrate",a)
+                self.assertIn("ENCODER MODE 0",a)
+                self.assertIn("ENCODER MODE NOT ZERO",a)
+                self.assertIn("li $t2,0\n    beq $t1,$t2,encoder_one",a)
+                self.assertIn(f".word 1,2,{rate},2,0,0",a)
+                self.assertEqual(a.count("%call16(mv2_note)"),1)
+                self.assertEqual("call16(lab_pace)" in a,pacing=="absolute")
+                m = v2.generated_assembly(base,rate,320,35,pacing)
+                self.assertIn('codec_value:\n    .asciz "mp3"',m)
+                self.assertIn("max_bitrate",m)
+                self.assertIn("ENCODER MODE 1",m)
+        original=b"local-test-elf-fixture"
+        fixture = SimpleNamespace(sha=base.sha,EXPECTED=base.sha(original),
+                                  patch=lambda _: b"patched-fixture")
+        self.assertIs(v2.library_for_codec(fixture,original,"pcm"),original)
+        with self.assertRaises(ValueError):
+            v2.library_for_codec(fixture,b"other","pcm")
+        self.assertEqual(v2.library_for_codec(fixture,original,"mp3"),b"patched-fixture")
+
+    def test_legacy_api_explicit_local(self):
+        with patch.object(v2.http.client,"HTTPConnection") as ctor:
+            conn=ctor.return_value
+            response=conn.getresponse.return_value
+            response.status=200
+            response.read.return_value=b'{"ok":1}'
+            self.assertEqual(v2.legacy_api("192.168.1.50","getStatusEx"),'{"ok":1}')
+            ctor.assert_called_once_with("192.168.1.50",80,timeout=5)
+            conn.request.assert_called_once_with("GET","/httpapi.asp?command=getStatusEx")
+            conn.close.assert_called_once()
+            response.status=302
+            with self.assertRaises(RuntimeError):
+                v2.legacy_api("192.168.1.50","getStatusEx")
+            with self.assertRaises(ValueError):
+                v2.legacy_api("8.8.8.8","getStatusEx")
+        calls=[]
+        def api(ip,cmd):
+            calls.append(cmd)
+            return json.dumps({"DeviceName":"Legacy","group":"0"} if cmd=="getStatusEx"
+                              else {"status":"stop","vol":"20","mute":"0"})
+        self.assertEqual(v2.preflight(SimpleNamespace(api=api),"192.168.1.50",
+                                      "Legacy","getPlayerStatus"),20)
+        self.assertEqual(calls,["getStatusEx","getPlayerStatus"])
 
     def test_parse_and_compare(self):
         line = "MV2_INPUT final writes=100 frames=45124 first_frames=1024 elapsed_ns=1002000000 clock_errors=0"
@@ -231,13 +281,13 @@ class WireTests(unittest.TestCase):
 
     def test_synthetic_pcap_timing(self):
         # No encoded audio: dummy body bytes under observed header layout.
-        def record(meta,seq,sample,pos,tick):
-            n = 56 if meta else 60
+        def record(meta,seq,sample,pos,tick,codec="mp3"):
+            n = 56 if meta else (4152 if codec=="pcm" else 60)
             h = bytearray(n)
             h[:4] = b"\x98\xba\xdc\xfe"
             struct.pack_into("<H",h,4,n)
             if not meta:
-                h[8:12] = bytes.fromhex("2280bb01")
+                h[8:12] = bytes.fromhex("2280bb00" if codec=="pcm" else "2280bb01")
             struct.pack_into("<II",h,12,seq,sample)
             struct.pack_into("<QQ",h,24,pos,tick)
             return bytes(h)
@@ -254,19 +304,44 @@ class WireTests(unittest.TestCase):
             tcp[13]=flags
             struct.pack_into("!H",tcp,14,1000)
             return bytes(12)+b"\x08\x00"+ip+tcp+body
+        def capture(raw):
+            frames = [packet(False,100,2),packet(True,500,18)]
+            for offset in range(0,len(raw),1400):
+                frames.append(packet(True,501+offset,24,raw[offset:offset+1400]))
+            pcap=bytes.fromhex("d4c3b2a1")+struct.pack("<HHIIII",2,4,0,0,65535,1)
+            for i,b in enumerate(frames):
+                pcap+=struct.pack("<IIII",1,i*1000,len(b),len(b))+b
+            return self.wire.analyze(pcap)["sessions"][0]
         raw = record(False,0,0,0,0)+record(True,0,0,0,1000000000)+record(False,1,1152,1152,1030000000)+record(True,0,0,1152,1030000000)
-        frames = [packet(False,100,2),packet(True,500,18),
-                  packet(True,501,24,raw[:70]),packet(True,571,24,raw[70:])]
-        pcap=bytes.fromhex("d4c3b2a1")+struct.pack("<HHIIII",2,4,0,0,65535,1)
-        for i,b in enumerate(frames):
-            pcap+=struct.pack("<IIII",1,i*1000,len(b),len(b))+b
-        row = self.wire.analyze(pcap)["sessions"][0]
+        row=capture(raw)
         self.assertEqual(row["status"],"analyzed")
         self.assertEqual(row["media_records"],2)
         self.assertEqual(row["metadata_records"],2)
+        self.assertEqual(row["media_codec"],"mp3")
+        self.assertEqual(row["candidate_codec_sample_frames"],{"mp3":2304})
         self.assertEqual(row["media_seq_steps"],{1:1})
         self.assertEqual(row["standalone_timing_metadata"]["last_residual_ms"],6.0)
         self.assertNotIn("key",row)
+
+        raw_pcm=record(False,0,0,0,0,"pcm")+record(True,0,0,0,1000000000)+record(False,1,1024,1024,1021333333,"pcm")+record(True,0,0,1024,1021333333)
+        row=capture(raw_pcm)
+        self.assertEqual(row["status"],"analyzed")
+        self.assertEqual(row["media_codec"],"pcm")
+        self.assertEqual(row["codec_records"],{"pcm":2})
+        self.assertEqual(row["candidate_codec_sample_frames"],{"pcm":2048})
+        self.assertAlmostEqual(row["encoded_duration_s"],2048/48000,places=6)
+        self.assertEqual(row["media_sample_steps"],{1024:1})
+        self.assertEqual(row["media_sample_step_mismatches"],0)
+        self.assertAlmostEqual(row["standalone_timing_metadata"]["last_residual_ms"],0,places=5)
+        mixed=record(False,0,0,0,0,"pcm")+record(False,1,1024,1024,1021333333)
+        row=capture(mixed)
+        self.assertEqual(row["media_codec"],"mixed")
+        self.assertEqual(row["candidate_codec_sample_frames"],{"pcm":1024,"mp3":1152})
+        # PCM payload byte count must align to a stereo S16 sample frame.
+        malformed=bytearray(record(False,0,0,0,0,"pcm"))[:-1]
+        struct.pack_into("<H",malformed,4,len(malformed))
+        self.assertEqual(capture(malformed)["status"],"not_analyzed")
+
 
 if __name__ == "__main__":
     unittest.main()

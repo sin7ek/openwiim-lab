@@ -2,7 +2,7 @@
 """Offline, aggregate-only TCP WMRM timing inspection for private test PCAPs.
 
 Candidate frame, sample-position and time field semantics are observations
-from A31 stereo MP3 traces, not a vendor specification. No audio decoding,
+from A31 stereo PCM and MP3 traces, not a vendor specification. No audio decoding,
 payload export, network access or device control.
 """
 import argparse
@@ -115,17 +115,23 @@ def parse_records(data,ends,times):
             raise ValueError("Invalid/truncated A31 record length")
         fmt=data[i+8:i+12]
         if size==56 and fmt==bytes(4):
-            rate=None
-        elif size>56 and fmt[0]==0x22 and fmt[3]==1:
+            rate,codec,frames=None,None,0
+        elif size>56 and fmt[0]==0x22 and fmt[3] in (0,1):
             rate=int.from_bytes(fmt[1:3],"little")
             if rate not in (44100,48000):
-                raise ValueError("Unvalidated MP3 sample-rate marker")
+                raise ValueError("Unvalidated stereo sample-rate marker")
+            if fmt[3]==0:
+                if (size-56)%4:
+                    raise ValueError("Unaligned candidate stereo S16 PCM payload")
+                codec,frames="pcm",(size-56)//4
+            else:
+                codec,frames="mp3",1152
         else:
-            raise ValueError("Unvalidated record format; only A31 stereo MP3 supported")
+            raise ValueError("Unvalidated record format; only A31 stereo PCM/MP3 supported")
         seq,sample=struct.unpack_from("<II",data,i+12)
         pos,tick=struct.unpack_from("<QQ",data,i+24)
         complete=times[bisect.bisect_left(ends,i+size)]
-        records.append((rate,seq,sample,pos,tick,complete))
+        records.append((rate,seq,sample,pos,tick,complete,codec,frames))
         i+=size
     return records
 
@@ -133,7 +139,7 @@ def parse_records(data,ends,times):
 def time_metadata(records,rate):
     seen=set()
     pairs=[]
-    for _,_,_,pos,tick,cap in records:
+    for _,_,_,pos,tick,cap,_,_ in records:
         if tick and (pos,tick) not in seen:
             seen.add((pos,tick))
             pairs.append((pos,tick,cap))
@@ -196,9 +202,19 @@ def analyze(blob):
                 raise ValueError("No media or mixed/unvalidated rate")
             rate=rates.pop()
             d=[(b[5]-a[5])/1e6 for a,b in zip(media,media[1:])]
+            codec_counts=Counter(r[6] for r in media)
+            frame_counts=Counter()
+            for r in media:
+                frame_counts[r[6]]+=r[7]
             row.update(status="analyzed",sample_rate=rate,tcp=recon,
+                       media_codec=next(iter(codec_counts)) if len(codec_counts)==1 else "mixed",
+                       codec_records=dict(codec_counts),
+                       candidate_codec_sample_frames=dict(frame_counts),
                        media_records=len(media),metadata_records=len(meta),
-                       encoded_duration_s=round(len(media)*1152/rate,6),
+                       encoded_duration_s=round(sum(frame_counts.values())/rate,6),
+                       media_sample_step_mismatches=sum(
+                           ((b[2]-a[2])&MASK)!=a[7] for a,b in zip(media,media[1:])),
+                       media_payload_frame_counts=dict(Counter(r[7] for r in media)),
                        media_seq_steps=dict(Counter(b[1]-a[1] for a,b in zip(media,media[1:]))),
                        media_sample_steps=dict(Counter(b[2]-a[2] for a,b in zip(media,media[1:]))),
                        media_capture_span_s=round((media[-1][5]-media[0][5])/1e9,6),
@@ -218,7 +234,7 @@ def analyze(blob):
         except ValueError as exc:
             row.update(status="not_analyzed",error=str(exc))
     return {"capture_packets":count,"capture_duration_s":round(duration,6),
-            "sessions":sessions,"limitations":"Candidate A31 56-byte headers, encoded frame duration assumes 1152 samples/record; candidate nanosecond/sample-position fields not a vendor spec. Capture RTT is not acoustic latency; receiver output not measured. No raw payload exported."}
+            "sessions":sessions,"limitations":"Candidate A31 56-byte headers; durations assume 1152 samples/MP3 record or stereo S16 PCM payload bytes/4. Codec markers and nanosecond/sample-position fields are not a vendor spec; no decoding or physical PCM verification. Capture RTT is not acoustic latency; receiver output not measured. No raw payload exported."}
 
 
 def main():

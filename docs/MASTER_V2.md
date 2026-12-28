@@ -294,3 +294,65 @@ validation. Next gate: a 120-second single-receiver run at identical
 settings, then repeated longer runs and other receivers. Do not equate
 candidate wire timestamp residual to end-to-end delay or acoustic
 synchronization. No private captures or receiver identities committed.
+
+## 120-second capture and PCM experiment
+
+The owner's separate 8192-frame capture contains 13,123 packets, 5,000
+MP3 records and 1,878 standalone metadata records over 124.046 seconds.
+The original wire analyzer's standalone candidate residual ends at
+-0.014963 ms (range -0.029742 to +0.706819 ms), with zero positive
+residual jumps >5 ms, zero TCP gaps/overlaps and no receiver zero-window
+packets. Candidate clock exchanges: 602, median capture RTT 0.526 ms,
+midpoint-estimated offset change +1.184299 ms. These are capture-only
+results; no matching 120-second queue report or receiver acoustic
+measurement is claimed here.
+
+The new experimental `--codec pcm` selects the original native library
+with the same exact SHA-256 guard. The temporary overlay contains a
+byte-identical copy, not the MP3 reset suppression patch. The generated
+guest configures the native original `pcm` codec and checks that the
+encoder mode is 0 after writing. MP3 remains the default with its existing
+mode 1 check and original temporary overlay. The PCM preparation test
+works without firmware; physical MIPS/uClibc linking and receiver playback
+require the user's NUC.
+
+The separate legacy `--api-scheme http` is an explicit choice for older
+local receivers on port 80. It uses getStatusEx and getPlayerStatus,
+the same named/standalone/idle/volume checks, and the same explicit
+join command. No automatic HTTP fallback or redirected/retried join.
+HTTPS remains default for WiiM. Check ungrouping between tests. Use
+synthetic tones and a comfortable volume.
+
+First, reproduce the previous audible legacy Arylic PCM reference
+at 44.1 kHz, keeping precise/absolute/discard/8192/probe settings.
+Then run a 48 kHz reference and compare the modern Mini on HTTPS.
+For example (set actual private receiver address and name locally):
+
+```bash
+python3 tools/master-v2.py test --run \
+  --codec pcm --api-scheme http \
+  --master "$MASTER" --receiver "$RECEIVER" --receiver-name "$RECEIVER_NAME" \
+  --sample-rate 44100 --seconds 30 --renderer precise --pacing absolute \
+  --sink discard --queue-probe --queue-frames 8192 --tone-dbfs -26 \
+  --report ~/master-v2-results/pcm-reference-44100-$(date +%s).json
+```
+
+PCM has no MP3 bitrate option: 16-bit stereo at 44.1/48 kHz is
+1411.2/1536 kbps before framing. Capture with the same TCP media/clock
+filter, inspect `media_codec`, `codec_records`,
+`candidate_codec_sample_frames`, `media_sample_steps`,
+`media_sample_step_mismatches` and metadata residuals using
+`master-v2-wire.py`. The analyzer now identifies observed stereo
+format markers 0 (PCM) and 1 (MP3), accounts for PCM payload bytes/4,
+supports same-rate mixed streams, and rejects malformed/unknown formats.
+This is marker/length analysis with candidate S16 framing, not decoding
+or a physical measurement. The previously observed 4152-byte PCM
+records contain 4096 payload bytes (1024 stereo S16 sample frames).
+Do not conflate wire format with receiver output.
+
+The modern Mini previously reported internal PCM ALSA rates of
+441000/480000, while sender headers contained the expected
+44100/48000. No sample-rate/header manipulation or bypass is included.
+The larger buffer should improve sender timing but may not fix that
+receiver incompatibility. Compare receiver diagnostics and acoustic
+output separately. Do not retry at higher volume if no audio is heard.

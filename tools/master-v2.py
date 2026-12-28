@@ -9,6 +9,7 @@ import argparse
 import array
 import base64
 import fcntl
+import http.client
 import importlib.util
 import ipaddress
 import json
@@ -64,7 +65,7 @@ def plan():
         "pairs": [{"id": name, "left": v[0], "right": v[1],
                    "channel_indices": [v[2], v[3]], "diagnostic_hz": [v[4], v[5]]}
                   for name, v in ROUTES.items()],
-        "live_backend": "A31 WMRM 4.2 / QEMU MIPS / MP3",
+        "live_backend": "A31 WMRM 4.2 / QEMU MIPS / MP3 or experimental PCM",
         "live_receiver_limit": 1,
         "offline_router": "8-channel interleaved little-endian signed 16-bit PCM",
         "shared_clock_multi_receiver": "not yet implemented or validated"
@@ -124,9 +125,9 @@ def make_tone(path, rate, seconds, dbfs, pair):
             file.write(out.tobytes())
 
 
-def generated_assembly(base, rate, bitrate, volume, pacing):
+def generated_assembly(base, rate, bitrate, volume, pacing, codec="mp3"):
     asm = base.assembly((SOURCE / "wmrm-pcm-clocked.S").read_text(),
-                        bitrate, volume, rate, pacing)
+                        bitrate, volume, rate, pacing, codec)
     # The accepted count is still in v0 after the pointer/count updates.
     # Preserve it through the instrumentation call so pacing remains unchanged.
     mark = "    subu $s3,$s3,$v0\n    li $s5,100\n"
@@ -253,11 +254,28 @@ def is_local_private(value):
     return str(ip)
 
 
-def preflight(base, ip, name):
+def legacy_api(ip, command):
+    # Explicit opt-in local HTTP. No redirects, retries or external endpoints.
+    ip = is_local_private(ip)
+    conn = http.client.HTTPConnection(ip, 80, timeout=5)
+    try:
+        conn.request("GET", "/httpapi.asp?command=" + command)
+        response = conn.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"Local legacy API returned HTTP {response.status}")
+        body = response.read(65537)
+        if len(body) > 65536:
+            raise RuntimeError("Local API response too large")
+        return body.decode()
+    finally:
+        conn.close()
+
+
+def preflight(base, ip, name, player_command="getPlayerStatusEx"):
     """Allow a stopped player or an explicitly empty 'none' state.
     Never accept playing, paused, loading, unknown or grouped devices."""
     status = json.loads(base.api(ip, "getStatusEx"))
-    player = json.loads(base.api(ip, "getPlayerStatusEx"))
+    player = json.loads(base.api(ip, player_command))
     names = {name, base64.b64encode(name.encode()).decode()}
     if not name or status.get("DeviceName") not in names:
         raise RuntimeError("Unexpected DeviceName; verify receiver IP and name")
@@ -275,6 +293,16 @@ def preflight(base, ip, name):
     return volume
 
 
+def library_for_codec(base, elf, codec):
+    if codec == "mp3":
+        return base.patch(elf)
+    if codec == "pcm":
+        if base.sha(elf) != base.EXPECTED:
+            raise ValueError("Unexpected A31 ELF; PCM requires verified original library")
+        return elf  # exact original bytes; no encoder-reset or other patch
+    raise ValueError("Unsupported codec")
+
+
 def build(base, args, work, root, volume):
     tools = {name: shutil.which(name) for name in
              ("mipsel-linux-gnu-gcc", "qemu-mipsel", "bwrap", "timeout", "cat")}
@@ -284,9 +312,9 @@ def build(base, args, work, root, volume):
     elf = (root / "system/workdir/lib/libwmrm.so").read_bytes()
     overlay = work / "overlay"
     overlay.mkdir()
-    (overlay / "libwmrm.so").write_bytes(base.patch(elf))
+    (overlay / "libwmrm.so").write_bytes(library_for_codec(base, elf, args.codec))
     asm = work / "test.S"
-    asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing))
+    asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing, args.codec))
     renderer = work / "renderer.c"
     renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing, args.sink, args.queue_probe, args.queue_frames))
     make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs, args.pair)
@@ -332,11 +360,16 @@ def run(args, work, result):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as local:
         local.bind((args.master, 0))  # verify master IP belongs to this NUC
     root = args.root.expanduser().resolve()
-    volume = preflight(base, args.receiver, args.receiver_name)
+    player_command = "getPlayerStatusEx"
+    if args.api_scheme == "http":
+        base.api = legacy_api
+        player_command = "getPlayerStatus"
+    volume = preflight(base, args.receiver, args.receiver_name, player_command)
     if volume > args.max_volume:
         raise RuntimeError("Receiver volume exceeds the configured test limit; use the app to lower it")
     tools, exe = build(base, args, work, root, volume)
-    print("BUILD PASS; firmware read-only, temporary overlay only.", flush=True)
+    print(f"BUILD PASS; codec={args.codec}, firmware read-only, temporary " +
+          ("MP3 overlay." if args.codec == "mp3" else "byte-identical PCM library copy."), flush=True)
     bridge = work / "bridge"
     bridge.mkdir()
     fifo = bridge / "audio.fifo"
@@ -372,6 +405,7 @@ def run(args, work, result):
                 print(line, end="", flush=True)
                 with lock:
                     for m in ("WMRM INIT OK", "ENCODER MODE 1", "ENCODER MODE NOT ONE",
+                              "ENCODER MODE 0", "ENCODER MODE NOT ZERO",
                               "PCM WRITE OK", "CB8 SLAVE ADDED OK!", "SOUND INIT OK"):
                         if m in line:
                             observed.add(m)
@@ -391,7 +425,7 @@ def run(args, work, result):
         if not ready.wait(8):
             raise RuntimeError("No master init, join not attempted")
         time.sleep(2)
-        if preflight(base, args.receiver, args.receiver_name) != volume:
+        if preflight(base, args.receiver, args.receiver_name, player_command) != volume:
             raise RuntimeError("Receiver volume changed during build; rerun")
         if proc.poll() is not None:
             raise RuntimeError("Master stopped before join")
@@ -406,9 +440,12 @@ def run(args, work, result):
         result["exit_code"] = rc
         with lock:
             final = next((p for p in reversed(points) if p["kind"] == "final"), None)
+            expected_mode = "ENCODER MODE 1" if args.codec == "mp3" else "ENCODER MODE 0"
+            wrong_mode = {"ENCODER MODE NOT ONE", "ENCODER MODE NOT ZERO",
+                          "ENCODER MODE 0" if args.codec == "mp3" else "ENCODER MODE 1"}
             valid = (rc == 0 and not thread.is_alive() and
-                     {"PCM WRITE OK", "ENCODER MODE 1", "CB8 SLAVE ADDED OK!"} <= observed and
-                     "ENCODER MODE NOT ONE" not in observed and final is not None and
+                     {"PCM WRITE OK", expected_mode, "CB8 SLAVE ADDED OK!"} <= observed and
+                     not (wrong_mode & observed) and final is not None and
                      final["frames"] == args.sample_rate * args.seconds and final["clock_errors"] == 0)
         result["sender_pass"] = bool(valid)
         if not valid:
@@ -471,6 +508,7 @@ def compare_reports(paths):
                      "sender_local_stamp_glitches": data.get("sender_local_stamp_glitches"),
                      "last_virtual_queue_sample": queue,
                      "virtual_queue_capacity_frames": data["settings"].get("queue_frames", 2048),
+                     "codec": data["settings"].get("codec", "mp3"),
                      "virtual_unserved_ms": unserved_ms,
                      "virtual_max_poll_ms": poll_ms,
                      "receiver_audio_verified": False, "receiver_sync_verified": False})
@@ -494,7 +532,12 @@ def main():
     test.add_argument("--receiver")
     test.add_argument("--receiver-name")
     test.add_argument("--sample-rate", type=int, choices=RATES, default=44100)
-    test.add_argument("--bitrate", type=int, choices=(128, 320), default=320)
+    test.add_argument("--codec", choices=("mp3","pcm"), default="mp3",
+                      help="PCM uses the verified, unmodified native A31 library")
+    test.add_argument("--bitrate", type=int, choices=(128, 320),
+                      help="MP3 bitrate only (default: 320 kbps)")
+    test.add_argument("--api-scheme", choices=("https","http"), default="https",
+                      help="explicit http for older local devices; no automatic fallback")
     test.add_argument("--seconds", type=int, choices=range(1, MAX_SECONDS + 1), metavar="1..120", default=12)
     test.add_argument("--pair", choices=ROUTES, default="front")
     test.add_argument("--renderer", choices=("legacy", "precise"), default="legacy")
@@ -524,6 +567,10 @@ def main():
                 parser.error(f"Report not found: {path}")
         print(json.dumps(compare_reports(args.reports),indent=2))
         return 0
+    if args.codec == "pcm" and args.bitrate is not None:
+        parser.error("--bitrate is for MP3 only")
+    if args.codec == "mp3" and args.bitrate is None:
+        args.bitrate = 320
     if args.queue_frames != 2048 and args.renderer != "precise":
         parser.error("--queue-frames above 2048 requires --renderer precise")
     if args.queue_probe and args.renderer != "precise":
@@ -533,7 +580,7 @@ def main():
     if args.report and args.report.exists():
         parser.error("Report already exists; choose a fresh filename")
     result = {"version": "2.0.0-experimental", "settings": {
-        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames")
+        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme")
         }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
         "receiver_audio_verified": False, "receiver_sync_verified": False}
     if not args.run:
@@ -541,7 +588,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="master-v2-prepare-") as directory:
             work = Path(directory)
             base = baseline()
-            (work / "test.S").write_text(generated_assembly(base,args.sample_rate,args.bitrate,5,args.pacing))
+            (work / "test.S").write_text(generated_assembly(base,args.sample_rate,args.bitrate,5,args.pacing,args.codec))
             (work / "renderer.c").write_text(generated_renderer(base,args.sample_rate,args.renderer,args.pacing,args.sink,args.queue_probe,args.queue_frames))
             make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs,args.pair)
             result["prepare_pass"] = (work / "test.pcm").stat().st_size == result["expected_frames"]*4
