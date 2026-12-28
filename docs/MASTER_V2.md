@@ -210,3 +210,51 @@ and timing generation, rather than altering the encoder.
 Defaults retain the original renderer and FIFO; no change to the original
 A31 overlay or receiver firmware. Host C compilation, source-generation
 and synthetic PCAP tests pass; the new options still need physical NUC tests.
+
+## Virtual queue A/B evidence and capacity experiment (2026-12-28)
+
+Owner reports confirm the two 48 kHz/320 kbps/30 s/precise/absolute
+sessions were discard first and FIFO second, despite both report filenames
+containing "discard". The private synthetic-tone capture (6,833 packets)
+contains 1,250 MP3 records in each session, no gaps/overlaps/backward
+offsets and no zero-window packets. Aggregate values only:
+
+| Measurement | Discard | FIFO |
+| --- | ---: | ---: |
+| Input completion residual (ms) | 5.601 | 4.507 |
+| Unserved virtual frames at last periodic write | 42162 | 48866 |
+| Unserved virtual demand (ms at 48000 Hz) | 878.375 | 1018.042 |
+| Standalone candidate wire metadata residual (ms) | 881.379 | 1021.042 |
+| Wire residual minus unserved demand (ms) | 3.004 | 3.001 |
+| Maximum drain-call interval (ms) | 52.440 | 47.222 |
+| Local stamp-glitch diagnostics | 58 | 61 |
+
+This close agreement strongly supports the virtual renderer timing
+hypothesis, but does not individually identify receiver audio drops or
+prove causation. Both time-related metrics may share a clock source.
+A 2048-frame capacity spans only 42.667 ms at 48 kHz even when full;
+both measured maximum drain intervals exceed that duration.
+
+The next isolated experiment exposes `--queue-frames 2048|4096|8192`
+(default still 2048; larger capacities require precise). This only changes
+the virtual queue capacity returned by its init callback, available
+space and write backpressure. It does not change timestamps, encoder,
+wire protocol, firmware on disk, or pacing. Larger capacities represent
+85.333 or 170.667 ms at 48 kHz when full, may alter native buffering/latency
+or callback behavior, and do not guarantee that the queue stays filled.
+
+Hold the successful discard/precise/absolute/queue-probe settings and
+other parameters fixed. Start with 4096, and only if needed compare
+8192, using fresh report filenames and separately captured single
+receiver sessions. Compare total virtual demand shortfall in milliseconds
+and wire residuals, not filenames. If both remain high, investigate
+callback scheduling and queue occupancy rather than inflating the buffer
+further. Check receiver status/ungroup before each run. No raw capture
+or receiver identity is included in this repository. No acoustic
+verification for the A/B sessions; a low wire residual alone does not
+prove receiver synchronization.
+
+The `compare` command now exposes virtual queue capacity, estimated
+unserved milliseconds and maximum poll milliseconds. The old reports
+default to capacity 2048 and keep null values when queue telemetry is
+absent. Unknown report filenames are reported as CLI errors.

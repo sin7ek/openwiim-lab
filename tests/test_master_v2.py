@@ -81,12 +81,16 @@ class MasterV2Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp)/"report.json"
             v2.report_write(file, {"version":"2.0.0-experimental","settings":{"sample_rate":44100},
-                                   "sender_pass":True,"input_timing":[sample,p]})
+                                   "sender_pass":True,"input_timing":[sample,p],
+                                   "virtual_queue_samples":[{"unserved_frames":441,"max_poll_ns":123000}]})
             report = v2.compare_reports([file])
             self.assertEqual(report["runs"][0]["final_input_residual_ms"],2)
             self.assertEqual(report["runs"][0]["max_abs_accepted_sample_residual_ms"],2)
             self.assertAlmostEqual(report["runs"][0]["completion_residual_ms"],-21.219954)
             self.assertFalse(report["runs"][0]["receiver_sync_verified"])
+            self.assertAlmostEqual(report["runs"][0]["virtual_unserved_ms"],10)
+            self.assertEqual(report["runs"][0]["virtual_queue_capacity_frames"],2048)
+            self.assertAlmostEqual(report["runs"][0]["virtual_max_poll_ms"],0.123)
             with self.assertRaises(FileExistsError):
                 v2.report_write(file, {})
 
@@ -133,6 +137,21 @@ class MasterV2Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             v2.generated_renderer(base,48000,"legacy","absolute","fifo",True)
 
+    def test_queue_capacity_experiment(self):
+        base = v2.baseline()
+        for capacity in v2.QUEUE_CAPACITIES:
+            source = v2.generated_renderer(base,48000,"precise","absolute",
+                                           "discard",True,capacity)
+            self.assertIn(f"#define CAPACITY {capacity}U",source)
+            self.assertIn("*capacity = CAPACITY;",source)
+            self.assertIn("*available = CAPACITY - queued;",source)
+        for capacity in (0, 2049, 65536):
+            with self.assertRaises(ValueError):
+                v2.generated_renderer(base,48000,"precise","absolute",
+                                      queue_frames=capacity)
+        with self.assertRaises(ValueError):
+            v2.generated_renderer(base,48000,"legacy","absolute",queue_frames=4096)
+
     @unittest.skipUnless(shutil.which("gcc"),"host compiler unavailable")
     def test_clock_math_compiled(self):
         # Simulate both rates and variable poll spacing, no NUC or network.
@@ -158,6 +177,15 @@ int main(void) {
         assert(mv2_consume(&q,&f,rate,10001ULL)==0);
         assert(q==0 && f==0);
     }
+    /* A full 2048-frame queue cannot bridge 52.44 ms at 48 kHz;
+       a full 4096/8192 queue can. This is a math test, not a proof of
+       actual WMRM queue fill or device ABI compatibility. */
+    unsigned q=2048, f=0;
+    assert(mv2_consume(&q,&f,48000,52440000ULL)==0 && q==0);
+    q=4096; f=0;
+    assert(mv2_consume(&q,&f,48000,52440000ULL)==0 && q==1579);
+    q=8192; f=0;
+    assert(mv2_consume(&q,&f,48000,52440000ULL)==0 && q==5675);
     return 0;
 }
 ''')
@@ -178,9 +206,10 @@ int main(void) {
                                         "-I",str(v2.V2_SOURCE),str(src),
                                         "-o",str(Path(tmp)/"renderer.o")],check=True)
             for sink in ("fifo","discard"):
-                src.write_text(v2.generated_renderer(base,48000,"precise","absolute",sink,True))
-                subprocess.run(["gcc","-std=c99","-fno-builtin","-fPIC","-c","-I",
-                                str(v2.V2_SOURCE),str(src),"-o",str(Path(tmp)/"renderer.o")],check=True)
+                for capacity in v2.QUEUE_CAPACITIES:
+                    src.write_text(v2.generated_renderer(base,48000,"precise","absolute",sink,True,capacity))
+                    subprocess.run(["gcc","-std=c99","-fno-builtin","-fPIC","-c","-I",
+                                    str(v2.V2_SOURCE),str(src),"-o",str(Path(tmp)/"renderer.o")],check=True)
         # Host C compilation, not a MIPS/uClibc or firmware ABI test.
 
 

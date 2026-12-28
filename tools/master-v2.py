@@ -30,6 +30,7 @@ REPO = HERE.parent
 SOURCE = REPO / "research/native-pcm-milestone"
 V2_SOURCE = REPO / "research/master-v2"
 RATES = (44100, 48000)
+QUEUE_CAPACITIES = (2048, 4096, 8192)
 MAX_SECONDS = 120
 ROUTES = {
     "front": ("FL", "FR", 0, 1, 440, 660),
@@ -147,9 +148,16 @@ def generated_assembly(base, rate, bitrate, volume, pacing):
     return asm
 
 
-def generated_renderer(base, rate, renderer, pacing, sink="fifo", queue_probe=False):
+def generated_renderer(base, rate, renderer, pacing, sink="fifo", queue_probe=False,
+                       queue_frames=2048):
+    if queue_frames not in QUEUE_CAPACITIES:
+        raise ValueError("Unsupported virtual queue capacity")
+    if queue_frames != 2048 and renderer != "precise":
+        raise ValueError("Larger virtual queues require precise renderer")
     source = base.replace_once((SOURCE / "wmrm-virtual-clock-bridge.c").read_text(),
                                "#define RATE 44100U", f"#define RATE {rate}U")
+    source = base.replace_once(source, "#define CAPACITY 2048U",
+                               f"#define CAPACITY {queue_frames}U")
     if renderer == "precise":
         start = source.index("static int drain(void)\n{")
         end = source.index("\nint v_init(", start)
@@ -280,7 +288,7 @@ def build(base, args, work, root, volume):
     asm = work / "test.S"
     asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing))
     renderer = work / "renderer.c"
-    renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing, args.sink, args.queue_probe))
+    renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing, args.sink, args.queue_probe, args.queue_frames))
     make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs, args.pair)
     guestlib = root / "system/workdir/lib"
     syslib = root / "lib"
@@ -449,6 +457,9 @@ def compare_reports(paths):
         if rate in RATES and isinstance(final.get("frames"),int) and isinstance(final.get("elapsed_ns"),int):
             # Also correct the metric on existing V2 JSON reports.
             completion = (final["elapsed_ns"] - final["frames"]*1_000_000_000//rate)/1e6
+        queue = (data.get("virtual_queue_samples") or [None])[-1]
+        unserved_ms = queue["unserved_frames"] * 1000 / rate if queue and rate in RATES else None
+        poll_ms = queue["max_poll_ns"] / 1e6 if queue else None
         rows.append({"file": path.name, "settings": data["settings"],
                      "sender_pass": data.get("sender_pass", False),
                      "accepted_frames": final.get("frames"),
@@ -458,7 +469,10 @@ def compare_reports(paths):
                      "accepted_sample_residual_span_ms": max(accepted)-min(accepted) if accepted else None,
                      "completion_residual_ms": completion,
                      "sender_local_stamp_glitches": data.get("sender_local_stamp_glitches"),
-                     "last_virtual_queue_sample": (data.get("virtual_queue_samples") or [None])[-1],
+                     "last_virtual_queue_sample": queue,
+                     "virtual_queue_capacity_frames": data["settings"].get("queue_frames", 2048),
+                     "virtual_unserved_ms": unserved_ms,
+                     "virtual_max_poll_ms": poll_ms,
                      "receiver_audio_verified": False, "receiver_sync_verified": False})
     return {"runs": rows, "note": "Sample residuals exclude final post-pacing measurement. Completion residual compares elapsed time with full accepted duration. Legacy final_input_residual_ms includes first-block offset; use completion_residual_ms. Sender metrics only, not wire PTS or receiver/acoustic sync."}
 
@@ -487,6 +501,8 @@ def main():
     test.add_argument("--pacing", choices=("relative", "absolute"), default="relative")
     test.add_argument("--sink", choices=("fifo","discard"), default="fifo",
                       help="discard skips only the local PCM FIFO copy")
+    test.add_argument("--queue-frames", type=int, choices=QUEUE_CAPACITIES, default=2048,
+                      help="virtual renderer capacity in stereo sample frames (larger values: precise only)")
     test.add_argument("--queue-probe", action="store_true",
                       help="observe virtual queue demand and poll gaps (precise renderer only)")
     test.add_argument("--tone-dbfs", type=int, choices=(-26, -18, -12), default=-26)
@@ -503,8 +519,13 @@ def main():
     if args.action == "compare":
         if not 1 <= len(args.reports) <= 16:
             parser.error("compare accepts at most 16 reports")
+        for path in args.reports:
+            if not path.is_file():
+                parser.error(f"Report not found: {path}")
         print(json.dumps(compare_reports(args.reports),indent=2))
         return 0
+    if args.queue_frames != 2048 and args.renderer != "precise":
+        parser.error("--queue-frames above 2048 requires --renderer precise")
     if args.queue_probe and args.renderer != "precise":
         parser.error("--queue-probe requires --renderer precise")
     if args.run and not all((args.master, args.receiver, args.receiver_name)):
@@ -512,7 +533,7 @@ def main():
     if args.report and args.report.exists():
         parser.error("Report already exists; choose a fresh filename")
     result = {"version": "2.0.0-experimental", "settings": {
-        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe")
+        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames")
         }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
         "receiver_audio_verified": False, "receiver_sync_verified": False}
     if not args.run:
@@ -521,7 +542,7 @@ def main():
             work = Path(directory)
             base = baseline()
             (work / "test.S").write_text(generated_assembly(base,args.sample_rate,args.bitrate,5,args.pacing))
-            (work / "renderer.c").write_text(generated_renderer(base,args.sample_rate,args.renderer,args.pacing,args.sink,args.queue_probe))
+            (work / "renderer.c").write_text(generated_renderer(base,args.sample_rate,args.renderer,args.pacing,args.sink,args.queue_probe,args.queue_frames))
             make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs,args.pair)
             result["prepare_pass"] = (work / "test.pcm").stat().st_size == result["expected_frames"]*4
         report_write(args.report,result)

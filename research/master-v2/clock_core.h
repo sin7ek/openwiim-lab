@@ -11,7 +11,7 @@ static int mv2_consume(unsigned *queued, unsigned *fraction,
     if (!elapsed_ns)
         return 0;
     /* Cap the calculation before multiplication. The caller's queue capacity
-       is 2048 frames, i.e. less than a second at both supported rates. */
+       is at most 8192 frames, i.e. less than a second at both supported rates. */
     if (elapsed_ns >= 1000000000ULL && *queued <= rate) {
         *queued = 0;
         *fraction = 0;
