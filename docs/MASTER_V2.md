@@ -356,3 +356,39 @@ The modern Mini previously reported internal PCM ALSA rates of
 The larger buffer should improve sender timing but may not fix that
 receiver incompatibility. Compare receiver diagnostics and acoustic
 output separately. Do not retry at higher volume if no audio is heard.
+
+## 44.1 kHz PCM wire milestone (2026-12-29)
+
+Physical 30-second reference receiver (legacy WMRM 4.2) and modern Mini
+(WMRM 4.3.7) runs both report sender PASS with original PCM library,
+precise/absolute/discard, 8192-frame queue, synthetic -26 dBFS diagnostic
+pair. Both accepted 1323000 input stereo sample frames, reported zero
+virtual unserved frames, zero empty events and zero sender stamp-glitch
+diagnostics (last sampled write 2500). Input completion residuals
++3.721/+13.571 ms; maximum drain interval 8.024/8.441 ms.
+
+Both private captures independently contain 1291 contiguous PCM records
+with 1024 stereo S16 sample frames each, 1321984 transmitted frames
+(5287936 bytes), 29.976961 s. Offline comparison against a freshly
+generated identical diagnostic input confirms the entire reconstructed
+PCM payload is a byte-identical prefix of the 30-second source for
+both runs; no payload content or hashes exported. The final 1016
+input sample frames are absent in both runs, consistent with unflushed
+partial 1024-sample packet (not proven); no sequence gaps or sample-step
+mismatches. Legacy capture zero overlap; Mini capture 2512 bytes of
+byte-consistent TCP overlap, no gaps, no conflicting overlaps. Mini
+cumulative TCP acknowledgement covers all reconstructed server media
+stream bytes (and FIN sequence space). Acknowledgement does not prove
+the receiver application rendered sound.
+
+Standalone candidate timing metadata end residuals -0.014152/-0.020430
+ms, max absolute residuals 0.304842/0.095897 ms, zero >5 ms positive
+steps. Candidate clock exchanges 168/163, median capture RTT
+0.4755/0.471 ms, estimated offset changes +0.171911/+3.077528 ms.
+No zero receiver windows. Sender/wire results support bit-perfect
+transport for the transmitted samples and stable timestamp generation;
+receiver PCM rendering, actual playback rate, receiver cache/ALSA
+underruns, acoustic output and inter-receiver alignment remain unverified.
+Next obtain current authorized Mini diagnostics aligned to the test,
+then verify 48 kHz and acoustic output separately before claiming
+modern-device lossless playback. No private captures or IDs committed.
