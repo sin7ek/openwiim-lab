@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.5.1** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.6.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -310,3 +310,66 @@ python3 -m openwiim_lab.handshake_trace --independent-markers evidence/legacy-ma
 ```
 
 See [legacy master research](docs/LEGACY_MASTER_RESEARCH.md).
+
+## Diagnostics (0.6.0)
+
+The **Diagnostics** page brings the experimental receiver, wire and sender
+measurements together without starting playback, altering groups or running
+privileged packet capture from the browser.
+
+- **Receiver syslog:** choose a registered player and fetch its current
+  `/data/sys.log` archive. The device identity is rechecked. This only reads
+  the existing archive; a successful download does not prove that it is fresh.
+  Alternatively import a saved log. Analyze the most recent 100 complete or
+  incomplete WMRM sessions, packet and renderer rates, dmix rates, ALSA underrun
+  lines, cache-empty/resumed events, and the observed factor-of-ten rate mismatch.
+- **Master V2 TCP capture:** upload classic Ethernet PCAP (up to 64 MiB).
+  Reports use observed A31-family TCP ports 24012/26001 and candidate stereo
+  PCM/MP3 framing, sample positions and timing metadata. Unsupported, truncated
+  or conflicting streams are not inferred. No payload export or playback.
+- **Master V2 run comparison:** upload up to twelve raw experiment JSONs
+  (2 MB each) from the experimental branch. Compare completion residual, sample
+  residual span, virtual queue underruns, capacity, polling and sender stamp
+  glitches. Receiver verification flags are self-reported. Export aggregate
+  summaries. Neither the wire report nor sender success establishes acoustic sync.
+
+### Optional private decoder setup
+
+Plain timestamped logs, gzip logs and TAR/gzip-TAR archives with a regular
+`sys.log` member work without a mask. Some device logs use an observed repeating
+10 KiB encoding, not a standardized public archive format. The lab accepts a
+locally configured mask only; no key, mask, binary or private log is bundled.
+
+If you have the **exact matching original encoded archive and its decoded
+gzip-TAR archive** from your own device, put both files outside the repository
+or in ignored `data/`. Calibrate once:
+
+```bash
+cd ~/openwiim-lab
+mkdir -p data
+.venv/bin/python -m openwiim_lab.syslog learn-mask \
+  /path/to/wiim-buiten-sys.log \
+  /path/to/wiim-buiten-sys-decoded.tar.gz \
+  data/syslog-mask.bin
+```
+
+This verifies the complete matching reference pair and the decoded gzip/TAR
+before writing a new private file (0600, no overwrite). With the default
+database location the UI detects it automatically; otherwise use
+`OPENWIIM_SYSLOG_MASK_FILE` or place `syslog-mask.bin` next to the database.
+If the format differs, the mask is missing, or gzip validation fails, the
+decoder refuses it. An already decoded diagnostic log can still be imported.
+Never commit the mask or original logs. The `data/` directory and diagnostic
+files are gitignored.
+
+The archive download and decoder are limited to 16 MiB input, 64 MiB unpacked;
+only regular `sys.log` entries are read from archives, never extracted to disk.
+The browser holds the original only until the next import or page reload.
+Downloading original or decoded text requires confirmation since it may contain
+private addresses, network data, media metadata or other sensitive material.
+The summary deliberately excludes actual log lines, credentials and identifiers.
+Use the existing password-protected LAN deployment or SSH tunnel.
+
+Live tcpdump remains an explicit shell operation; no sudo or capture service
+is exposed through the UI. A matching PCAP and receiver syslog are needed for
+objective interpretation of each run.

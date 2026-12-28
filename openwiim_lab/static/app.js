@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],firmware:["Firmware explorer","Compare reported firmware images and OTA metadata."],transport:["Transport analyzer","Inspect and compare captured Linkplay UDP streams without replay."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
+const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],firmware:["Firmware explorer","Compare reported firmware images and OTA metadata."],transport:["Transport analyzer","Inspect and compare captured Linkplay UDP streams without replay."],diagnostics:["Diagnostics","Compare receiver logs, captured TCP media and Master V2 experiments."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."]};
 let devices=[],catalog=[],experimental=false,groupControl=false,heightControl=false,profileWrite=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
@@ -11,7 +11,7 @@ function downloadButton(id,name,fn){$(id).onclick=()=>run("Preparing download…
 function status(message,error=false){$("status").textContent=message;$("status").classList.toggle("error",error)}
 async function api(path,body){let response=await fetch("/api/"+path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:pretty(data.detail));return data}
 async function run(label,fn){if(busy)return;busy=true;status(label);document.querySelectorAll("main button").forEach(b=>b.disabled=true);try{await fn();status("Ready")}catch(e){status(e.message,true)}finally{busy=false;document.querySelectorAll("main button").forEach(b=>b.disabled=false)}}
-function tab(name){if(name!=="groups")stopGroupMonitor();document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==name);document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));$("heading").textContent=tabs[name][0];$("subtitle").textContent=tabs[name][1];if(name==="observations")run("Loading observations…",loadObs)}
+function tab(name){if(name!=="groups")stopGroupMonitor();document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==name);document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));$("heading").textContent=tabs[name][0];$("subtitle").textContent=tabs[name][1];if(name==="observations")run("Loading observations…",loadObs);if(name==="diagnostics")run("Checking diagnostics…",diagInfo)}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 function fill(select,items){const old=select.value;select.replaceChildren(...items.map(([value,label])=>{let o=el("option",label);o.value=value;return o}));if(items.some(i=>String(i[0])===old))select.value=old}
 async function loadDevices(){devices=await api("devices");$("count").textContent=devices.length+" registered";$("deviceList").replaceChildren();if(!devices.length)$("deviceList").append(el("div","No players registered. Discover your network or add a device by IP.","empty"));for(let d of devices){const box=el("article",undefined,"device");box.append(el("small",d.model||"Linkplay"),el("h3",d.name),el("small",d.ip+" · "+d.scheme.toUpperCase(),"ip"),el("small","Firmware: "+(d.firmware||"unknown")));let btn=el("button","Explore API");btn.onclick=()=>{tab("scanner");$("scanDevice").value=d.ip;$("scanDevice").onchange()};box.append(btn);$("deviceList").append(box)}document.querySelectorAll(".device-select").forEach(s=>fill(s,devices.map(d=>[d.ip,d.name+" · "+d.ip])));let selected=new Set([...$("snapshotDevices").querySelectorAll(":checked")].map(x=>x.value));$("snapshotDevices").replaceChildren(...devices.map(d=>{let l=el("label",undefined,"check"),i=el("input");i.type="checkbox";i.value=d.ip;i.checked=!selected.size||selected.has(d.ip);l.append(i,document.createTextNode(d.name+" ("+d.ip+")"));return l}))}
@@ -227,6 +227,81 @@ window.addEventListener("pagehide",stopGroupMonitor);
 downloadButton("downloadActivation","group-activation",()=>downloads.activation);
 downloadButton("downloadGroup","topology",()=>groupMonitor.last);
 downloadButton("downloadMonitor","group-monitor",()=>({events:groupMonitor.events,samples:groupMonitor.samples,dropped:groupMonitor.dropped,latest:groupMonitor.last}));
+
+let diagArchive=null,diagArchiveName="wiim-sys.log";
+const diagNumber=v=>typeof v==="number"&&Number.isFinite(v)?Number(v.toFixed(3)):(v??"—");
+async function diagUpload(path,blob,binary=false){
+ const response=await fetch("/api/diagnostics/"+path,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:blob});
+ if(!response.ok){let detail=await response.json();throw Error(detail.detail||"Diagnostic request failed");}
+ return binary?response.blob():response.json();
+}
+function diagDownloadBlob(name,blob){
+ const url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function diagSelectArchive(blob,name){
+ diagArchive=blob;diagArchiveName=name;downloads.diagLog=null;
+ $("diagLogRows").replaceChildren();$("diagLogNote").textContent=name+" · "+blob.size+" bytes. Ready to analyze.";
+ $("diagLogLimit").textContent="No summary yet.";
+}
+async function diagAnalyzeLog(){
+ const r=await diagUpload("syslog/analyze",diagArchive);
+ downloads.diagLog=r;
+ $("diagLogRows").replaceChildren(...[...r.sessions].reverse().map(x=>{
+  const tr=el("tr");let finding=x.renderer_10x?"10× renderer rate":x.renderer_rate_mismatch?"Rate mismatch":x.underruns?"Underrun lines":x.renderer_rates.length?"No underrun lines":"Renderer rate unobserved";
+  if(!x.closed)finding+=" · incomplete session";
+  tr.append(...[x.start,x.packet_rate,x.renderer_rates.join(", ")||"—",x.dmix_rates.join(", ")||"—",x.underruns,x.cache_empty+" / "+x.cache_resumed,finding].map(v=>el("td",v)));return tr;
+ }));
+ $("diagLogNote").textContent=diagArchiveName+" · "+r.format+" · "+r.session_count+" sessions"+(r.session_count>r.sessions.length?" (latest 100 shown)":"");
+ $("diagLogLimit").textContent=r.limitations;
+}
+$("diagFetch").onclick=()=>run("Downloading receiver syslog…",async()=>{
+ const ip=choose("diagDevice");diagArchive=null;downloads.diagLog=null;$("diagLogRows").replaceChildren();$("diagLogNote").textContent="Fetching current archive…";
+ const response=await fetch("/api/diagnostics/syslog/fetch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip})});
+ if(!response.ok){const detail=await response.json();throw Error(detail.detail||"Could not fetch syslog");}
+ const blob=await response.blob();diagSelectArchive(blob,"wiim-sys-"+new Date().toISOString().replace(/[:.]/g,"-")+".log");
+ await diagAnalyzeLog();
+});
+$("diagImport").onclick=()=>run("Analyzing receiver log…",async()=>{
+ const file=$("diagFile").files?.[0];if(!file)throw Error("Choose a diagnostic file.");
+ if(file.size>16*1024*1024)throw Error("Diagnostic file exceeds 16 MiB.");
+ diagSelectArchive(file,file.name);await diagAnalyzeLog();
+});
+$("diagRawDownload").onclick=()=>run("Preparing original log…",async()=>{
+ if(!diagArchive)throw Error("Fetch or import a log first.");
+ if(confirm("Original diagnostic archives may include private data. Download locally?"))diagDownloadBlob(diagArchiveName,diagArchive);
+});
+$("diagDecodeDownload").onclick=()=>run("Decoding receiver log…",async()=>{
+ if(!diagArchive)throw Error("Fetch or import a log first.");
+ if(confirm("Decoded logs may contain private information. Download locally?"))diagDownloadBlob("wiim-sys-decoded-"+new Date().toISOString().replace(/[:.]/g,"-")+".log",await diagUpload("syslog/decode",diagArchive,true));
+});
+downloadButton("diagLogExport","receiver-diagnostics",()=>downloads.diagLog);
+$("diagWireRead").onclick=()=>run("Analyzing Master V2 capture…",async()=>{
+ const file=$("diagWireFile").files?.[0];if(!file)throw Error("Choose a PCAP first.");if(file.size>64*1024*1024)throw Error("PCAP exceeds 64 MiB.");
+ downloads.diagWire=null;$("diagWireRows").replaceChildren();$("diagWireRaw").textContent="No results yet.";
+ const r=await diagUpload("wire",file);downloads.diagWire=r;
+ $("diagWireRows").replaceChildren(...r.sessions.map(x=>{
+  const tr=el("tr");const result=x.status==="analyzed"?[x.session,x.media_codec+" / "+x.sample_rate,x.media_records,x.encoded_duration_s,x.tcp.gap_bytes,x.media_sample_step_mismatches,diagNumber(x.standalone_timing_metadata?.last_residual_ms)]:[x.session,x.error,"—","—","—","—","—"];
+  tr.append(...result.map(v=>el("td",v)));return tr;
+ }));
+ $("diagWireRaw").textContent=pretty(r);$("diagWireNote").textContent=r.capture_packets+" packets · "+r.sessions.length+" TCP media sessions. "+r.limitations;
+});
+downloadButton("diagWireExport","master-v2-wire",()=>downloads.diagWire);
+$("diagReportsRead").onclick=()=>run("Comparing Master V2 reports…",async()=>{
+ const files=[...($("diagReportFiles").files||[])];if(!files.length||files.length>12)throw Error("Choose 1–12 reports.");
+ if(files.some(f=>f.size>2000000))throw Error("Each report must be below 2 MB.");
+ downloads.diagReports=null;$("diagReportRows").replaceChildren();const results=[];
+ for(const file of files)results.push(await diagUpload("master-report",file));
+ downloads.diagReports=results;
+ $("diagReportRows").replaceChildren(...results.map((r,i)=>{
+  const tr=el("tr");tr.append(...[files[i].name,r.codec+" / "+r.sample_rate,r.sender_pass?"PASS":"FAIL",r.queue_frames,diagNumber(r.completion_residual_ms),diagNumber(r.virtual_unserved_ms),diagNumber(r.sender_local_stamp_glitches),(r.receiver_audio_verified?"audio reported":"audio unverified")+" · "+(r.receiver_sync_verified?"sync reported":"sync unverified")].map(v=>el("td",v)));return tr;
+ }));
+ $("diagReportNote").textContent=results.length+" runs · "+results[0].limitations;
+});
+downloadButton("diagReportsExport","master-v2-reports",()=>downloads.diagReports);
+async function diagInfo(){
+ const info=await api("diagnostics/info");
+ $("diagMask").textContent=info.local_mask_available?"Local reference mask configured; archive integrity checked during decoding.":"No local reference mask. Plain/gzip/TAR logs work; see README to configure encoded-log decoding.";
+}
 
 $("export").onclick=e=>{if(!confirm("Export contains raw responses, device addresses and potentially private data. Download locally?"))e.preventDefault()};
 run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;heightControl=groupControl&&!!info.height_control;profileWrite=heightControl&&!!info.profile_write;$("heightCreatePanel").hidden=!profileWrite;$("heightWriteNotice").hidden=profileWrite;$("controlNotice").textContent=groupControl?(heightControl?"Group Control enabled. Experimental saved height pair (13) activation enabled; independent height audio not verified.":"Group Control enabled. Activate existing verified profiles. For role 13, set OPENWIIM_HEIGHT_CONTROL=1."):"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});

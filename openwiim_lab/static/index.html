@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.4.4"></script>
+<script defer src="/static/app.js?v=0.6.0"></script>
 </head>
 <body>
 <div class="shell">
@@ -15,6 +15,7 @@
     <button class="nav" data-tab="research">5.1.2 research</button>
     <button class="nav" data-tab="firmware">Firmware explorer</button>
     <button class="nav" data-tab="transport">Transport analyzer</button>
+    <button class="nav" data-tab="diagnostics">Diagnostics</button>
     <button class="nav" data-tab="scanner">API scanner</button>
     <button class="nav" data-tab="console">API console</button>
     <button class="nav" data-tab="upnp">UPnP explorer</button>
@@ -98,6 +99,35 @@
   <div class="panel"><h2>UDP streams</h2><div class="table-wrap"><table><thead><tr><th>Stream / destination</th><th>Capture window</th><th>Data frames</th><th>Frames/s</th><th>Body bitrate</th></tr></thead><tbody id="transportRows"></tbody></table></div></div>
   <div class="panel"><h2>WMRM session analysis</h2><div id="transportSession">No capture analyzed.</div><details><summary>Control flows and candidate clock exchange</summary><pre id="transportSessionRaw">No results yet.</pre></details><p>Only observed TCP segments and selected control ports are inspected. No decryption or playback.</p></div>
   <div class="panel"><h2>Stream comparison</h2><div id="transportComparisons">No capture analyzed.</div><details><summary>Header hypothesis, sequence and capture timing</summary><pre id="transportRaw">No results yet.</pre></details><p>Capture arrival times are not acoustic synchronization or end-to-end delay. Matching data bodies are not proof of receiver decoding.</p></div>
+</section>
+<section id="diagnostics" class="page" hidden>
+  <div class="panel">
+    <h2>Receiver syslog</h2>
+    <p>Retrieve the current diagnostic archive from a registered player, or import a saved log. Logs and decoded results stay in memory; no upload to cloud services or database storage. A downloaded archive may be older than the current playback session.</p>
+    <div class="toolbar"><label>Player<select id="diagDevice" class="device-select"></select></label><button id="diagFetch" class="primary">Fetch &amp; analyze syslog</button></div>
+    <div class="toolbar"><label>Saved diagnostic file<input id="diagFile" type="file" accept=".log,.gz,.tgz,.tar,.bin"></label><button id="diagImport">Analyze file</button><button id="diagRawDownload">Download original</button><button id="diagDecodeDownload">Download decoded sys.log</button></div>
+    <p id="diagMask" class="subtle">Checking local decoder configuration…</p>
+    <p id="diagLogNote" role="status" class="subtle">No log selected.</p>
+  </div>
+  <div class="panel">
+    <div class="section-title"><h2>WMRM receiver sessions</h2><button id="diagLogExport">Download diagnostic summary</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Session start</th><th>Packet rate</th><th>Renderer rate</th><th>DMix rate</th><th>ALSA underrun lines</th><th>Cache empty / resumed</th><th>Finding</th></tr></thead><tbody id="diagLogRows"></tbody></table></div>
+    <p id="diagLogLimit" class="subtle">Receiver-reported rates do not establish DAC sample rate or acoustic playback.</p>
+  </div>
+  <div class="panel">
+    <h2>Master V2 TCP capture</h2>
+    <p>Inspect a classic Ethernet PCAP (up to 64 MiB) for observed A31-family TCP PCM/MP3 records, sequence steps and candidate clock timing. Start capture before the test and stop after the connection closes.</p>
+    <div class="toolbar"><label>Capture<input id="diagWireFile" type="file" accept=".pcap,.cap"></label><button id="diagWireRead" class="primary">Analyze capture</button><button id="diagWireExport">Download summary</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Session</th><th>Codec / rate</th><th>Records</th><th>Duration</th><th>TCP gap bytes</th><th>Sample step errors</th><th>Timing residual (ms)</th></tr></thead><tbody id="diagWireRows"></tbody></table></div>
+    <p id="diagWireNote" class="subtle">No capture analyzed.</p><details><summary>Clock and stream details</summary><pre id="diagWireRaw">No results yet.</pre></details>
+  </div>
+  <div class="panel">
+    <h2>Master V2 run comparison</h2>
+    <p>Compare up to 12 experiment JSON reports. Sender timing and virtual-buffer counters are not receiver or microphone measurements.</p>
+    <div class="toolbar"><label>Reports<input id="diagReportFiles" type="file" accept=".json" multiple></label><button id="diagReportsRead" class="primary">Compare reports</button><button id="diagReportsExport">Download summary</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Run</th><th>Codec / rate</th><th>Sender</th><th>Queue frames</th><th>Completion residual (ms)</th><th>Unserved audio (ms)</th><th>Stamp glitches</th><th>Receiver verified</th></tr></thead><tbody id="diagReportRows"></tbody></table></div>
+    <p id="diagReportNote" class="subtle">No reports compared.</p>
+  </div>
 </section>
 <section id="scanner" class="page" hidden>
   <div class="panel toolbar"><label>Device<select class="device-select" id="scanDevice"></select></label><button class="primary" id="scan">Run read-only scan</button></div>

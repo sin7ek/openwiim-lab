@@ -35,4 +35,28 @@ assert.equal(activationCalls,2);assert.equal(lastActivation.group_id,"height-pro
 assert(confirmation.includes("independent height audio not verified"));
 assert.equal(ids.groupToggle.textContent,"Start live monitor");
 assert(ids.groupStatus.textContent.includes("verified"));
-console.log("JS mock-DOM monitor, activation, deferred read, height opt-in and preview passed");})().catch(e=>{console.error(e);process.exit(1)});
+// Diagnostics: mock local API responses and assert summary-only rendering and exports.
+let source={size:1234,name:"test.log"}, wireFile={size:2048,name:"test.pcap"}, reportFile={size:1024,name:"test.json"};
+let sent=[];
+ctx.fetch=async (path,options)=>{
+ sent.push({path,body:options?.body});
+ if(path.endsWith("/diagnostics/info"))return {ok:true,json:async()=>({local_mask_available:true})};
+ if(path.endsWith("/syslog/fetch"))return {ok:true,blob:async()=>source};
+ if(path.endsWith("/syslog/analyze"))return {ok:true,json:async()=>({format:"local-reference",session_count:1,sessions:[{start:"12-29 01:02:03.001",packet_rate:44100,renderer_rates:[441000],dmix_rates:[192000],underruns:54,cache_empty:8,cache_resumed:7,renderer_10x:true,closed:true}],limitations:"Receiver diagnostics only"})};
+ if(path.endsWith("/diagnostics/wire"))return {ok:true,json:async()=>({capture_packets:500,sessions:[{status:"analyzed",session:"media_1",media_codec:"pcm",sample_rate:44100,media_records:20,encoded_duration_s:0.4,tcp:{gap_bytes:0},media_sample_step_mismatches:0,standalone_timing_metadata:{last_residual_ms:0.012}}],limitations:"Candidate fields"})};
+ if(path.endsWith("/diagnostics/master-report"))return {ok:true,json:async()=>({codec:"pcm",sample_rate:44100,sender_pass:true,queue_frames:8192,completion_residual_ms:2,virtual_unserved_ms:0,sender_local_stamp_glitches:0,receiver_audio_verified:false,receiver_sync_verified:false,limitations:"Sender only"})};
+ throw Error("Unexpected diagnostic route "+path);
+};
+await vm.runInContext("diagInfo()",ctx);assert(ids.diagMask.textContent.includes("configured"));
+ids.diagDevice.value=device.ip;ids.diagFetch.click();await flush();
+assert.equal(sent[1].path,"/api/diagnostics/syslog/fetch");
+assert.equal(JSON.parse(sent[1].body).ip,device.ip);
+assert.equal(sent[2].body,source);
+assert.equal(ids.diagLogRows.children[0].children[6].textContent,"10× renderer rate");
+ids.diagLogExport.click();await flush();assert.equal(JSON.parse(blobs.at(-1)).session_count,1);
+ids.diagWireFile.files=[wireFile];ids.diagWireRead.click();await flush();
+assert.equal(ids.diagWireRows.children[0].children[6].textContent,0.012);
+ids.diagReportFiles.files=[reportFile];ids.diagReportsRead.click();await flush();
+assert.equal(ids.diagReportRows.children[0].children[2].textContent,"PASS");
+ids.diagReportsExport.click();await flush();assert.equal(JSON.parse(blobs.at(-1))[0].queue_frames,8192);
+console.log("JS mock-DOM monitor, activation, height controls and diagnostics passed");})().catch(e=>{console.error(e);process.exit(1)});

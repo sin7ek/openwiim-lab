@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — 2026-12-29
+
+- Add Diagnostics workspace: registered-device syslog download, bounded local decoding and per-session WMRM renderer rates, underrun and cache counters. No device log or decode mask is distributed.
+- Add read-only Master V2 TCP PCM/MP3 capture analysis and JSON run comparison; export aggregate reports only.
+- Validated the parser against the owner-provided Mini PCM diagnostic; physical UI download and other hardware log formats remain to be tested.
+
 ## 0.5.1 — 2026-12-28
 
 - Add offline PCAP OTA hostname discovery (DNS and TLS SNI), bounded input and redacted JSON export. No URL reconstruction, decryption or network requests.

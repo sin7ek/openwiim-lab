@@ -18,3 +18,10 @@ upload/
 /openwiim-native-searchgroup-probe.py
 /openwiim-native-control-capture.py
 /test.flac
+
+# Private diagnostic evidence and local decoder calibration.
+*.log
+*.log.*
+*syslog-mask.bin
+*sys-decoded.tar.gz
+*sys-decoded.tgz

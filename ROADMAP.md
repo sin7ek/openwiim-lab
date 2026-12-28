@@ -136,3 +136,14 @@ These research milestones are not release-version commitments.
 
 - Compare advertised WMRM versions to static ELF code families from OpenLinkplay Lab. The A31 v4.2 library has been observed with identical machine code across several OEM build dates; this is not evidence of v4.3 compatibility.
 - Validate 5.1.2 profile deletion on an inactive test profile, with backup and readback.
+
+## Diagnostics and Master V2 integration (2026-12-29)
+- [x] Local diagnostics workspace: fixed device log download, optional local decoder, WMRM session summary and exports.
+- [x] Import Master V2 TCP PCAPs and sender run JSONs into the UI.
+- [ ] Hardware-verify fresh syslog generation and download on Ultra, Pro and Mini.
+- [ ] Correlate run start/end, capture sessions and receiver diagnostics automatically; keep timestamps and identifiers local.
+- [ ] Generate bounded copyable per-receiver tcpdump and Master V2 test commands; no privileged browser commands.
+- [ ] Add local research session bundles, labels, experiment history and regression comparisons.
+- [ ] Promote the 8192-frame absolute-pacing MP3 prototype after multi-receiver playback and measured synchronization.
+- [ ] Compare native modern PCM references with A31 PCM on Pro/Mini; receiver initialization remains unresolved.
+- [ ] Integrate UMIK-1 acoustic checks and independent channel-routing verification before any 5.1.2 playback claim.

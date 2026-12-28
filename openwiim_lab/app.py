@@ -4,10 +4,11 @@ import ipaddress
 import os
 import re
 import secrets
+import httpx
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -18,7 +19,7 @@ from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as
 from .group_control import profile_plan, activation_command, verified, uuid_key
 from .research import (PROBES, summarize, preview_height_pair, plan_height_create,
                        verify_height_create, backup_profiles, plan_height_delete, verify_height_delete)
-from . import firmware, transport, ota_capture
+from . import firmware, transport, ota_capture, syslog, master_wire, master_report
 
 STATIC = Path(__file__).parent / "static"
 
@@ -69,6 +70,7 @@ class CompareRequest(BaseModel):
 
 def create_app(db_path=None):
     store = Store(db_path or os.environ.get("OPENWIIM_DB", "data/lab.sqlite3"))
+    mask_path = Path(os.environ.get("OPENWIIM_SYSLOG_MASK_FILE", str(store.path.parent / "syslog-mask.bin")))
     password = os.environ.get("OPENWIIM_PASSWORD", "")
     experimental = os.environ.get("OPENWIIM_EXPERIMENTAL") == "1"
     group_control = os.environ.get("OPENWIIM_GROUP_CONTROL") == "1"
@@ -358,6 +360,70 @@ def create_app(db_path=None):
             status = await network.command(d["ip"], d["scheme"], STATUS_COMMAND)
             return firmware.summarize(d, *reports, identity=status)
 
+    async def read_binary(request, limit, label):
+        if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
+            raise HTTPException(415, "Send the file as application/octet-stream.")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > limit:
+                raise HTTPException(413, f"{label} exceeds {limit} bytes.")
+            raw.extend(chunk)
+        return bytes(raw)
+
+    @app.get("/api/diagnostics/info")
+    async def diagnostic_info():
+        return {"local_mask_available": mask_path.is_file(), "syslog_max_bytes": syslog.MAX_INPUT,
+                "wire_max_bytes": master_wire.MAX_CAPTURE, "report_max_bytes": master_report.MAX_INPUT}
+
+    @app.post("/api/diagnostics/syslog/fetch")
+    async def diagnostic_fetch(req: Target):
+        async with lock:
+            d = await research_identity(req.ip)
+            try:
+                raw = await syslog.fetch_archive(d["ip"], d["scheme"])
+            except (ValueError, OSError, TimeoutError, httpx.HTTPError) as exc:
+                raise HTTPException(502, "Could not download device sys.log: " + (str(exc) or type(exc).__name__)) from exc
+        return Response(raw, media_type="application/octet-stream",
+                        headers={"Content-Disposition": 'attachment; filename="wiim-sys.log"'})
+
+    @app.post("/api/diagnostics/syslog/analyze")
+    async def diagnostic_analyze(request: Request):
+        raw = await read_binary(request, syslog.MAX_INPUT, "Diagnostic log")
+        async with lock:
+            try:
+                log, kind = await asyncio.to_thread(syslog.decode, raw, mask_path)
+                return await asyncio.to_thread(syslog.analyze, log, kind)
+            except (ValueError, OSError) as exc:
+                raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/diagnostics/syslog/decode")
+    async def diagnostic_decode(request: Request):
+        raw = await read_binary(request, syslog.MAX_INPUT, "Diagnostic log")
+        async with lock:
+            try:
+                log, _ = await asyncio.to_thread(syslog.decode, raw, mask_path)
+            except (ValueError, OSError) as exc:
+                raise HTTPException(400, str(exc)) from exc
+        return Response(log, media_type="application/octet-stream",
+                        headers={"Content-Disposition": 'attachment; filename="wiim-sys-decoded.log"'})
+
+    @app.post("/api/diagnostics/wire")
+    async def diagnostic_wire(request: Request):
+        raw = await read_binary(request, master_wire.MAX_CAPTURE, "PCAP")
+        async with lock:
+            try:
+                return await asyncio.to_thread(master_wire.analyze, raw)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/diagnostics/master-report")
+    async def diagnostic_master_report(request: Request):
+        raw = await read_binary(request, master_report.MAX_INPUT, "Master report")
+        try:
+            return master_report.analyze(raw)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     async def read_capture(request):
         if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
             raise HTTPException(415, "Send a classic PCAP as application/octet-stream.")
@@ -419,7 +485,7 @@ def create_app(db_path=None):
                 store.save_device(d)
             try:
                 return await network.inspect_upnp(d["ip"], d["location"])
-            except (ValueError, OSError, network.httpx.HTTPError, TimeoutError, network.ET.ParseError) as exc:
+            except (ValueError, OSError, httpx.HTTPError, TimeoutError, network.ET.ParseError) as exc:
                 raise HTTPException(502, str(exc) or type(exc).__name__) from exc
 
     @app.post("/api/snapshots")
