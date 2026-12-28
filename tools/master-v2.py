@@ -147,7 +147,7 @@ def generated_assembly(base, rate, bitrate, volume, pacing):
     return asm
 
 
-def generated_renderer(base, rate, renderer, pacing):
+def generated_renderer(base, rate, renderer, pacing, sink="fifo", queue_probe=False):
     source = base.replace_once((SOURCE / "wmrm-virtual-clock-bridge.c").read_text(),
                                "#define RATE 44100U", f"#define RATE {rate}U")
     if renderer == "precise":
@@ -170,6 +170,48 @@ static int drain(void)
     return result;
 }
 """ + source[end:]
+    if sink == "discard":
+        # Identical virtual clock/queue, but no cross-process local PCM copy.
+        begin = source.index("    if (init_count >= 2 && data && frames <= 8192) {")
+        end = source.index("\n    return frames;", begin)
+        source = source[:begin] + "    /* V2 discard sink: no FIFO copy. */\n" + source[end:]
+    elif sink != "fifo":
+        raise ValueError("Unsupported sink")
+    if queue_probe:
+        if renderer != "precise":
+            raise ValueError("Queue probe requires precise renderer")
+        source = base.replace_once(source, "static unsigned queued;",
+            """static unsigned queued;
+static unsigned mv2_probe_started, mv2_empty_events;
+static unsigned long long mv2_unserved_frames, mv2_max_poll_ns;""")
+        source = base.replace_once(source, "    int result = mv2_consume", """
+    if (mv2_probe_started && ns > 0 && ns <= 3600000000000LL) {
+        unsigned long long elapsed = (unsigned long long)ns;
+        unsigned long long demand = (elapsed * RATE + fraction) / 1000000000ULL;
+        if (demand > queued) {
+            mv2_empty_events++;
+            mv2_unserved_frames += demand - queued;
+        }
+        if (elapsed > mv2_max_poll_ns)
+            mv2_max_poll_ns = elapsed;
+    }
+    int result = mv2_consume""")
+        source = base.replace_once(source, "    writes = 0;",
+            """    writes = 0;
+    mv2_probe_started = mv2_empty_events = 0;
+    mv2_unserved_frames = mv2_max_poll_ns = 0;""")
+        source = base.replace_once(source, "        queued += n;",
+            """        queued += n;
+        if (n) mv2_probe_started = 1;""")
+        source = base.replace_once(source, "    unsigned delay = queued;",
+            """    unsigned delay = queued;
+    unsigned empty = mv2_empty_events;
+    unsigned long long unserved = mv2_unserved_frames;
+    unsigned long long max_poll = mv2_max_poll_ns;""")
+        source = base.replace_once(source, 'char msg[128];','char msg[256];')
+        source = base.replace_once(source,
+            '"VPCM write=%u frames=%u queued=%u\\n",\n            index, frames, delay);',
+            '"VPCM write=%u frames=%u queued=%u empty_events=%u unserved_frames=%llu max_poll_ns=%llu\\n",\n            index, frames, delay, empty, unserved, max_poll);')
     if pacing == "absolute":
         source += base.ABSOLUTE_PACER
     return source + "\n" + (V2_SOURCE / "telemetry.c").read_text()
@@ -238,7 +280,7 @@ def build(base, args, work, root, volume):
     asm = work / "test.S"
     asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing))
     renderer = work / "renderer.c"
-    renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing))
+    renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing, args.sink, args.queue_probe))
     make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs, args.pair)
     guestlib = root / "system/workdir/lib"
     syslib = root / "lib"
@@ -290,15 +332,18 @@ def run(args, work, result):
     bridge = work / "bridge"
     bridge.mkdir()
     fifo = bridge / "audio.fifo"
-    os.mkfifo(fifo)
-    reader = subprocess.Popen([tools["cat"], str(fifo)], stdout=subprocess.DEVNULL,
-                              start_new_session=True)
+    reader = None
+    if args.sink == "fifo":
+        os.mkfifo(fifo)
+        reader = subprocess.Popen([tools["cat"], str(fifo)], stdout=subprocess.DEVNULL,
+                                  start_new_session=True)
     proc = None
     thread = None
     joined = False
     ready = threading.Event()
     observed = set()
     points = []
+    queue_points = []
     stamp_glitches = 0
     lock = threading.Lock()
     try:
@@ -326,6 +371,9 @@ def run(args, work, result):
                         ready.set()
                     if "Stamp Glitch Detect" in line:
                         stamp_glitches += 1
+                    q = re.search(r"VPCM write=(\d+) frames=(\d+) queued=(\d+) empty_events=(\d+) unserved_frames=(\d+) max_poll_ns=(\d+)", line)
+                    if q and len(queue_points) < 1000:
+                        queue_points.append(dict(zip(("write","frames","queued","empty_events","unserved_frames","max_poll_ns"), map(int,q.groups()))))
                     pt = parse_input(line, args.sample_rate)
                     if pt is not None and len(points) < 1000:
                         points.append(pt)
@@ -369,6 +417,7 @@ def run(args, work, result):
             result["markers"] = sorted(observed)
             result["sender_local_stamp_glitches"] = stamp_glitches
             result["input_timing"] = list(points)
+            result["virtual_queue_samples"] = list(queue_points)
         if joined:
             print("Check receiver group in WiiM Home; ungroup manually if needed.", flush=True)
 
@@ -409,6 +458,7 @@ def compare_reports(paths):
                      "accepted_sample_residual_span_ms": max(accepted)-min(accepted) if accepted else None,
                      "completion_residual_ms": completion,
                      "sender_local_stamp_glitches": data.get("sender_local_stamp_glitches"),
+                     "last_virtual_queue_sample": (data.get("virtual_queue_samples") or [None])[-1],
                      "receiver_audio_verified": False, "receiver_sync_verified": False})
     return {"runs": rows, "note": "Sample residuals exclude final post-pacing measurement. Completion residual compares elapsed time with full accepted duration. Legacy final_input_residual_ms includes first-block offset; use completion_residual_ms. Sender metrics only, not wire PTS or receiver/acoustic sync."}
 
@@ -435,6 +485,10 @@ def main():
     test.add_argument("--pair", choices=ROUTES, default="front")
     test.add_argument("--renderer", choices=("legacy", "precise"), default="legacy")
     test.add_argument("--pacing", choices=("relative", "absolute"), default="relative")
+    test.add_argument("--sink", choices=("fifo","discard"), default="fifo",
+                      help="discard skips only the local PCM FIFO copy")
+    test.add_argument("--queue-probe", action="store_true",
+                      help="observe virtual queue demand and poll gaps (precise renderer only)")
     test.add_argument("--tone-dbfs", type=int, choices=(-26, -18, -12), default=-26)
     test.add_argument("--max-volume", type=int, choices=range(1,101), metavar="1..100", default=60)
     test.add_argument("--report", type=Path)
@@ -451,12 +505,14 @@ def main():
             parser.error("compare accepts at most 16 reports")
         print(json.dumps(compare_reports(args.reports),indent=2))
         return 0
+    if args.queue_probe and args.renderer != "precise":
+        parser.error("--queue-probe requires --renderer precise")
     if args.run and not all((args.master, args.receiver, args.receiver_name)):
         parser.error("--run requires --master, --receiver and --receiver-name")
     if args.report and args.report.exists():
         parser.error("Report already exists; choose a fresh filename")
     result = {"version": "2.0.0-experimental", "settings": {
-        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs")
+        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe")
         }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
         "receiver_audio_verified": False, "receiver_sync_verified": False}
     if not args.run:
@@ -465,7 +521,7 @@ def main():
             work = Path(directory)
             base = baseline()
             (work / "test.S").write_text(generated_assembly(base,args.sample_rate,args.bitrate,5,args.pacing))
-            (work / "renderer.c").write_text(generated_renderer(base,args.sample_rate,args.renderer,args.pacing))
+            (work / "renderer.c").write_text(generated_renderer(base,args.sample_rate,args.renderer,args.pacing,args.sink,args.queue_probe))
             make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs,args.pair)
             result["prepare_pass"] = (work / "test.pcm").stat().st_size == result["expected_frames"]*4
         report_write(args.report,result)

@@ -154,3 +154,59 @@ input-pacing improvement; neither receiver-side timing nor acoustic sync
 was measured here. No transport/renderer behavior changed in the reporting
 fix. Next capture matched synthetic TCP media and clock flows and receiver
 diagnostics before deciding how to change the renderer or wire timing.
+
+## Matched absolute-pacing TCP capture (2026-12-28)
+
+Owner supplied a private synthetic-tone capture (6,559 packets, 181.821 s).
+The two SYN-anchored media directions reconstructed without byte gaps,
+overlaps or backwards segment offsets. All 1,250 (48 kHz) and 1,148
+(44.1 kHz) MP3 records advance media sequence by 1, sample-position
+candidate by 1152, with encoded durations 30.000 and 29.989 seconds.
+The 44.1 kHz final sub-frame tail is not a lost TCP record. No receiver
+zero-window packets observed. 162/164 matched candidate clock exchanges
+have median capture RTT 0.597/0.475 ms and first-to-last 10-exchange median
+midpoint-estimated offset changes -1.847/-2.217 ms under a symmetric-path
+assumption.
+
+The **standalone 56-byte metadata** records (501/411; 488/403 distinct
+nonzero time/sample pairs) independently show end residuals of
++1195.249/+280.509 ms. The candidate nanosecond clock advances nearly the
+same duration as the capture (capture-minus-clock change -8.560/-1.137 ms);
+the associated candidate sample counter advances less. The accumulated
+residual increases in steps (58/15 steps >5 ms, maximum 75.502/27.014 ms)
+rather than being explained by MP3 sequence loss or steadily drifting
+clock RTT. These are candidate field semantics and not acoustic latency.
+The owner reports audible drops; receiver syslog for these exact runs
+was not supplied. No raw media, identifiers or captures are published.
+
+New aggregate-only analyzer for classic Ethernet IPv4 PCAP, up to 64 MiB:
+```bash
+python3 tools/master-v2-wire.py ~/master-v2-results/master-v2-timing.pcap
+```
+Only the observed A31 56-byte header and stereo MP3 formats are handled;
+other record types, missing SYN/gaps, conflicting overlaps and truncated
+records are refused rather than guessed. Outputs include no addresses or
+audio payloads. Clock estimates are not acoustic synchronization.
+
+### Next controlled renderer experiment
+
+Use the same 48 kHz/320 kbps/30 s/absolute/precise synthetic test settings,
+volume and owned receiver as before. Add `--queue-probe` to **both** runs.
+First use `--sink fifo` (original local PCM copy), then `--sink discard`
+(skip only the unnecessary local PCM FIFO copy, retain the virtual clock
+and all WMRM transport/encoder behavior). Capture both with the same
+media/clock filter and run the offline analyzer. Do not start simultaneous
+masters. Always use new report filenames and check ungrouping between runs.
+
+The probe adds virtual queue demand/empty-event counters and max interval
+between drain polls to periodic diagnostic write logs. Counter values
+indicate *unserved virtual sample demand*, not observed physical receiver
+underruns; startup/tail, QEMU scheduling and probe overhead can contribute.
+The discard option is not a proven fix. Do not blindly rewrite timestamps
+or infer sender/receiver sample-rate conversion. If residuals persist,
+compare receiver logs and inspect the local renderer sample accounting
+and timing generation, rather than altering the encoder.
+
+Defaults retain the original renderer and FIFO; no change to the original
+A31 overlay or receiver firmware. Host C compilation, source-generation
+and synthetic PCAP tests pass; the new options still need physical NUC tests.
