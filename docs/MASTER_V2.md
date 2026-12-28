@@ -258,3 +258,39 @@ The `compare` command now exposes virtual queue capacity, estimated
 unserved milliseconds and maximum poll milliseconds. The old reports
 default to capacity 2048 and keep null values when queue telemetry is
 absent. Unknown report filenames are reported as CLI errors.
+
+## Short-run capacity milestone (2026-12-28)
+
+Owner-supplied reports and separate private synthetic-tone captures confirm
+the 4096 and 8192 capacity experiments at unchanged 48 kHz, 320 kbps,
+30 s, precise/absolute, discard and queue-probe settings.
+
+| Measurement | 2048 discard | 4096 discard | 8192 discard |
+| --- | ---: | ---: | ---: |
+| Accepted input samples (stereo frames) | 1440000 | 1440000 | 1440000 |
+| Unserved virtual sample demand (frames) | 42162 | 3647 | 0 |
+| Virtual empty events | 279 | 24 | 0 |
+| Unserved virtual demand (ms) | 878.375 | 75.979 | 0 |
+| Local stamp-glitch diagnostics | 58 | 5 | 0 |
+| Input completion residual (ms) | 5.601 | 3.703 | 4.058 |
+| Standalone candidate wire metadata residual (ms) | 881.379 | 76.257 | 0.009601 |
+| Standalone candidate wire residual steps >5 ms | 42 | 4 | 0 |
+
+All three sessions contain 1250 MP3 records with consecutive sequence
+numbers and no missing TCP bytes or zero receiver window observations.
+For 8192, over 469 standalone timing metadata pairs the residual range
+is -0.015166 to +0.078012 ms, median +0.006701 ms. Across all timing
+metadata the range is -0.075854 to +0.600559 ms, ending -0.051087 ms.
+165 candidate clock exchanges have a median capture RTT of 0.490 ms
+and estimated first-to-last offset change of +3.397 ms. No physical
+output measurements or simultaneous independent masters in this test.
+
+This result supports the virtual buffer timing hypothesis for this
+particular owned-receiver workload. Prefer 8192/precise/absolute/discard
+for the next controlled experiment, without changing defaults yet.
+Actual queue occupancy, initial buffering latency, scheduling under
+load, and cross-receiver/acoustic synchronization need separate
+validation. Next gate: a 120-second single-receiver run at identical
+settings, then repeated longer runs and other receivers. Do not equate
+candidate wire timestamp residual to end-to-end delay or acoustic
+synchronization. No private captures or receiver identities committed.
