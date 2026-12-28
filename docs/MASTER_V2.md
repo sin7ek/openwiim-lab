@@ -13,7 +13,11 @@ vendor firmware. It is not a WMRM 4.3 implementation.
 - Guest accepted-input frame counts and monotonic elapsed nanoseconds logged
   while feeding the native encoder. Final count checked before declaring
   `SENDER PASS`. The timing residual uses the first accepted write as the
-  reference. This is **not** the WMRM wire PTS or receiver/acoustic latency.
+  reference. The final report is emitted *after* the final pacing sleep, so
+  compare full stream duration with completion_residual_ms. The historical
+  final_input_residual_ms includes the first-block offset; accepted-sample
+  metrics exclude the final report. Existing reports can be compared without
+  rerunning playback. This is **not** the WMRM wire PTS or receiver/acoustic latency.
 - Selectable virtual-renderer clock: `legacy` (default, otherwise identical
   baseline calculation), or `precise` (nanosecond arithmetic with a carried
   sub-frame remainder). This is a controlled candidate improvement, not a
@@ -132,3 +136,21 @@ Next:
    and acoustic measurement. Only then enable simultaneous routing for 5.1.2.
 4. Continue acquiring authorized newer ARM firmware in OpenLinkplay Lab;
    replacing the backend is separate from measuring this one.
+
+## Physical input-clock comparison (2026-12-28)
+
+Owner-supplied 30-second logs: precise renderer / 320 kbps at 44.1 kHz
+relative pacing accepted all 1,323,000 frames, legacy final residual
+954.742 ms, 24 local stamp-glitch diagnostics; 48 kHz accepted all 1,440,000
+frames, final residual 1131.655 ms, 65 diagnostics.
+Absolute pacing accepted the same counts with zero reported clock errors.
+Periodic accepted sample residuals were 5.57–7.15 ms (44.1 kHz; first
+telemetry line absent from JSON), and 0.85–5.04 ms (48 kHz).
+Corrected full-duration completion residuals were 6.052 and 2.992 ms,
+respectively. The original final residuals 29.272 and 24.325 ms include one
+first-block reference offset because the final note occurs after pacing.
+The local stamp-glitch count was 33 and 73. These figures support the
+input-pacing improvement; neither receiver-side timing nor acoustic sync
+was measured here. No transport/renderer behavior changed in the reporting
+fix. Next capture matched synthetic TCP media and clock flows and receiver
+diagnostics before deciding how to change the renderer or wire timing.

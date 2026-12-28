@@ -73,14 +73,19 @@ class MasterV2Tests(unittest.TestCase):
         p = v2.parse_input(line,44100)
         self.assertEqual(p["expected_ns"],1e9)
         self.assertAlmostEqual(p["input_residual_ms"],2)
+        self.assertAlmostEqual(p["completion_residual_ms"],-21.219954)
+        self.assertEqual(v2.parse_input("[concurrent log prefix]"+line,44100),p)
+        sample = v2.parse_input(line.replace("final","sample"),44100)
         self.assertIsNone(v2.parse_input(line.replace("45124","4"),44100))
         self.assertIsNone(v2.parse_input("garbage",44100))
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp)/"report.json"
-            v2.report_write(file, {"version":"2.0.0-experimental","settings":{},
-                                   "sender_pass":True,"input_timing":[p]})
+            v2.report_write(file, {"version":"2.0.0-experimental","settings":{"sample_rate":44100},
+                                   "sender_pass":True,"input_timing":[sample,p]})
             report = v2.compare_reports([file])
             self.assertEqual(report["runs"][0]["final_input_residual_ms"],2)
+            self.assertEqual(report["runs"][0]["max_abs_accepted_sample_residual_ms"],2)
+            self.assertAlmostEqual(report["runs"][0]["completion_residual_ms"],-21.219954)
             self.assertFalse(report["runs"][0]["receiver_sync_verified"])
             with self.assertRaises(FileExistsError):
                 v2.report_write(file, {})

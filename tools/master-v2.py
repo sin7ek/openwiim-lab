@@ -176,7 +176,8 @@ static int drain(void)
 
 
 def parse_input(line, rate):
-    m = MV2_LINE.fullmatch(line.strip())
+    # Native logging is concurrent; a prefix may precede our intact record.
+    m = MV2_LINE.search(line.strip())
     if not m:
         return None
     kind, writes, frames, first, elapsed, errors = m.groups()
@@ -184,10 +185,15 @@ def parse_input(line, rate):
     if not writes or not 0 < first <= frames or elapsed < 0:
         return None
     expected_ns = (frames - first) * 1_000_000_000 // rate
-    return {"kind": kind, "writes": writes, "frames": frames,
-            "first_frames": first, "elapsed_ns": elapsed,
-            "expected_ns": expected_ns, "input_residual_ms": (elapsed-expected_ns)/1e6,
-            "clock_errors": errors}
+    point = {"kind": kind, "writes": writes, "frames": frames,
+             "first_frames": first, "elapsed_ns": elapsed,
+             "expected_ns": expected_ns, "input_residual_ms": (elapsed-expected_ns)/1e6,
+             "clock_errors": errors}
+    if kind == "final":
+        # Final is recorded AFTER the final write's pacing sleep. Compare
+        # against the full input duration, not frames minus the first block.
+        point["completion_residual_ms"] = (elapsed - frames*1_000_000_000//rate)/1e6
+    return point
 
 
 def is_local_private(value):
@@ -387,14 +393,24 @@ def compare_reports(paths):
         pts = data.get("input_timing", [])
         final = next((p for p in reversed(pts) if p.get("kind") == "final"), {})
         vals = [p["input_residual_ms"] for p in pts if isinstance(p.get("input_residual_ms"), (float,int))]
+        accepted = [p["input_residual_ms"] for p in pts if p.get("kind") == "sample"
+                    and isinstance(p.get("input_residual_ms"), (float,int))]
+        rate = data["settings"].get("sample_rate")
+        completion = None
+        if rate in RATES and isinstance(final.get("frames"),int) and isinstance(final.get("elapsed_ns"),int):
+            # Also correct the metric on existing V2 JSON reports.
+            completion = (final["elapsed_ns"] - final["frames"]*1_000_000_000//rate)/1e6
         rows.append({"file": path.name, "settings": data["settings"],
                      "sender_pass": data.get("sender_pass", False),
                      "accepted_frames": final.get("frames"),
                      "final_input_residual_ms": final.get("input_residual_ms"),
                      "max_abs_input_residual_ms": max(map(abs,vals)) if vals else None,
+                     "max_abs_accepted_sample_residual_ms": max(map(abs,accepted)) if accepted else None,
+                     "accepted_sample_residual_span_ms": max(accepted)-min(accepted) if accepted else None,
+                     "completion_residual_ms": completion,
                      "sender_local_stamp_glitches": data.get("sender_local_stamp_glitches"),
                      "receiver_audio_verified": False, "receiver_sync_verified": False})
-    return {"runs": rows, "note": "Input timing and sender local diagnostics only. Not wire PTS or receiver/acoustic sync."}
+    return {"runs": rows, "note": "Sample residuals exclude final post-pacing measurement. Completion residual compares elapsed time with full accepted duration. Legacy final_input_residual_ms includes first-block offset; use completion_residual_ms. Sender metrics only, not wire PTS or receiver/acoustic sync."}
 
 
 def main():
