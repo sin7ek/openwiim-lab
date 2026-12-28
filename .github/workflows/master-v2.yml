@@ -1,0 +1,20 @@
+name: Master V2 offline checks
+on:
+  push:
+    branches:
+      - experiment/master-v2
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python and host C tests
+        run: python3 -m unittest discover -s tests -p test_master_v2.py -v
+      - name: Offline preparation at both rates
+        run: |
+          python3 tools/master-v2.py test --seconds 12 --sample-rate 44100 --report /tmp/44100.json
+          python3 tools/master-v2.py test --seconds 12 --sample-rate 48000 --renderer precise --report /tmp/48000.json
+          python3 tools/master-v2.py compare /tmp/44100.json /tmp/48000.json

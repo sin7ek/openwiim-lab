@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""OpenSurround Master V2.0: bounded, isolated, owned-device stereo experiment.
+
+The proven A31 backend is not modified on disk. A temporary exact-hash
+overlay preserves the established native MP3 encoder experiment. The
+multi-channel router is real but offline; live transport is one receiver.
+"""
+import argparse
+import array
+import fcntl
+import importlib.util
+import ipaddress
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+SOURCE = REPO / "research/native-pcm-milestone"
+V2_SOURCE = REPO / "research/master-v2"
+RATES = (44100, 48000)
+MAX_SECONDS = 120
+ROUTES = {
+    "front": ("FL", "FR", 0, 1, 440, 660),
+    "center-sub": ("C", "LFE", 2, 3, 550, 80),
+    "surround": ("SL", "SR", 4, 5, 770, 990),
+    "height": ("HL", "HR", 6, 7, 880, 1100),
+}
+PRIVATE = tuple(ipaddress.ip_network(n) for n in
+                ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+MV2_LINE = re.compile(
+    r"MV2_INPUT (sample|final) writes=(\d+) frames=(\d+) "
+    r"first_frames=(\d+) elapsed_ns=(-?\d+) clock_errors=(\d+)$")
+
+
+def baseline():
+    spec = importlib.util.spec_from_file_location("a31_baseline", HERE / "a31-mp3-test.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def rates_and_seconds(rate, seconds):
+    if rate not in RATES or not 1 <= seconds <= MAX_SECONDS:
+        raise ValueError(f"Expected 44.1/48 kHz and 1..{MAX_SECONDS} seconds")
+
+
+def plan():
+    return {
+        "version": "2.0.0-experimental",
+        "channel_order": ["FL", "FR", "C", "LFE", "SL", "SR", "HL", "HR"],
+        "pairs": [{"id": name, "left": v[0], "right": v[1],
+                   "channel_indices": [v[2], v[3]], "diagnostic_hz": [v[4], v[5]]}
+                  for name, v in ROUTES.items()],
+        "live_backend": "A31 WMRM 4.2 / QEMU MIPS / MP3",
+        "live_receiver_limit": 1,
+        "offline_router": "8-channel interleaved little-endian signed 16-bit PCM",
+        "shared_clock_multi_receiver": "not yet implemented or validated"
+    }
+
+
+def route_pcm(source, dest, rate):
+    """Split raw eight-channel frames; no downmix, resampling, gain or transport."""
+    size = source.stat().st_size
+    if not size or size % 16 or size > rate * 16 * MAX_SECONDS:
+        raise ValueError("Input must contain whole 8-channel S16LE frames, at most 120 s")
+    if rate not in RATES:
+        raise ValueError("Unsupported sample rate")
+    dest.mkdir(parents=False, exist_ok=False)
+    # Write into a new directory only. On failure retain explicit partial files.
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        src = stack.enter_context(source.open("rb"))
+        outs = {name: stack.enter_context((dest / (name + ".pcm")).open("xb"))
+                for name in ROUTES}
+        remaining = size
+        while remaining:
+            block = src.read(min(65536, remaining))
+            if not block or len(block) % 16:
+                raise ValueError("Input file truncated/changed while routing")
+            remaining -= len(block)
+            for name, route in ROUTES.items():
+                lo = route[2] * 2
+                outs[name].write(b"".join(block[i+lo:i+lo+4]
+                                          for i in range(0, len(block), 16)))
+        if src.read(1):
+            raise ValueError("Input grew during routing")
+    result = {"sample_rate": rate, "frames": size // 16, "channels_per_pair": 2,
+              "bytes_per_pair": size // 4, "format": "S16_LE", "layout": plan()["pairs"]}
+    (dest / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def make_tone(path, rate, seconds, dbfs, pair):
+    rates_and_seconds(rate, seconds)
+    if dbfs not in (-26, -18, -12):
+        raise ValueError("Unsupported diagnostic peak")
+    peak = round(32767 * 10 ** (dbfs / 20))
+    left, right = ROUTES[pair][4:]
+    total = rate * seconds
+    # Chunked generation; no music, no external recording and no retained media.
+    with path.open("wb") as file:
+        for start in range(0, total, 8192):
+            out = array.array("h")
+            for i in range(start, min(start + 8192, total)):
+                t = i / rate
+                gain = peak * min(1.0, t * 10, (total - i - 1) * 10 / rate)
+                out.extend((round(gain * math.sin(2*math.pi*left*t)),
+                            round(gain * math.sin(2*math.pi*right*t))))
+            if sys.byteorder != "little":
+                out.byteswap()
+            file.write(out.tobytes())
+
+
+def generated_assembly(base, rate, bitrate, volume, pacing):
+    asm = base.assembly((SOURCE / "wmrm-pcm-clocked.S").read_text(),
+                        bitrate, volume, rate, pacing)
+    # The accepted count is still in v0 after the pointer/count updates.
+    # Preserve it through the instrumentation call so pacing remains unchanged.
+    mark = "    subu $s3,$s3,$v0\n    li $s5,100\n"
+    asm = base.replace_once(asm, mark, mark + """
+    sw $v0,20($sp)
+    move $a0,$v0
+    lw $25,%call16(mv2_note)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)
+    lw $v0,20($sp)
+""")
+    asm = base.replace_once(asm, "playback_done:\n", """playback_done:
+    lw $25,%call16(mv2_report)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)
+""")
+    return asm
+
+
+def generated_renderer(base, rate, renderer, pacing):
+    source = base.replace_once((SOURCE / "wmrm-virtual-clock-bridge.c").read_text(),
+                               "#define RATE 44100U", f"#define RATE {rate}U")
+    if renderer == "precise":
+        start = source.index("static int drain(void)\n{")
+        end = source.index("\nint v_init(", start)
+        source = source[:start] + """
+#include "clock_core.h"
+static int drain(void)
+{
+    struct timespec now;
+    if (clock_gettime(1, &now) != 0)
+        return -1;
+    long long ns = ((long long)now.tv_sec - last.tv_sec) * 1000000000LL
+                   + now.tv_nsec - last.tv_nsec;
+    if (ns < 0)
+        return -1;
+    int result = mv2_consume(&queued, &fraction, RATE, (unsigned long long)ns);
+    if (result == 0)
+        last = now;
+    return result;
+}
+""" + source[end:]
+    if pacing == "absolute":
+        source += base.ABSOLUTE_PACER
+    return source + "\n" + (V2_SOURCE / "telemetry.c").read_text()
+
+
+def parse_input(line, rate):
+    m = MV2_LINE.fullmatch(line.strip())
+    if not m:
+        return None
+    kind, writes, frames, first, elapsed, errors = m.groups()
+    writes, frames, first, elapsed, errors = map(int, (writes, frames, first, elapsed, errors))
+    if not writes or not 0 < first <= frames or elapsed < 0:
+        return None
+    expected_ns = (frames - first) * 1_000_000_000 // rate
+    return {"kind": kind, "writes": writes, "frames": frames,
+            "first_frames": first, "elapsed_ns": elapsed,
+            "expected_ns": expected_ns, "input_residual_ms": (elapsed-expected_ns)/1e6,
+            "clock_errors": errors}
+
+
+def is_local_private(value):
+    ip = ipaddress.IPv4Address(value)
+    if not any(ip in net for net in PRIVATE):
+        raise ValueError("Only RFC1918 IPv4 addresses are accepted")
+    return str(ip)
+
+
+def build(base, args, work, root, volume):
+    tools = {name: shutil.which(name) for name in
+             ("mipsel-linux-gnu-gcc", "qemu-mipsel", "bwrap", "timeout", "cat")}
+    missing = [k for k, v in tools.items() if not v]
+    if missing:
+        raise RuntimeError("Missing NUC tools: " + ", ".join(missing))
+    elf = (root / "system/workdir/lib/libwmrm.so").read_bytes()
+    overlay = work / "overlay"
+    overlay.mkdir()
+    (overlay / "libwmrm.so").write_bytes(base.patch(elf))
+    asm = work / "test.S"
+    asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing))
+    renderer = work / "renderer.c"
+    renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing))
+    make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs, args.pair)
+    guestlib = root / "system/workdir/lib"
+    syslib = root / "lib"
+    exe = work / "probe"
+    subprocess.run([tools["mipsel-linux-gnu-gcc"], "-mips32r2", "-mabi=32",
+        "-mhard-float", "-O2", "-fPIC", "-fno-stack-protector", "-nostdlib",
+        "-no-pie", "-Wl,-e,_start", "-Wl,--hash-style=sysv",
+        "-Wl,--dynamic-linker=/lib/ld-uClibc.so.0",
+        "-Wl,--allow-shlib-undefined", f"-Wl,-rpath-link,{guestlib}",
+        f"-Wl,-rpath-link,{syslib}", "-Wl,--no-as-needed",
+        f"-L{guestlib}", f"-L{syslib}", f'-DLAB_MASTER_IP="{args.master}"',
+        f"-DLAB_MASTER_IP_LE={int.from_bytes(ipaddress.IPv4Address(args.master).packed,'little')}",
+        "-I", str(V2_SOURCE), str(asm), str(renderer),
+        "-l:libwmrm.so", "-l:libcrypto.so.1.1", "-l:libpthread.so.0",
+        "-l:librt.so.0", "-l:libdl.so.0", "-l:libc.so.0", "-lgcc",
+        "-o", str(exe)], cwd=work, check=True, timeout=120)
+    return tools, exe
+
+
+def stop_process(proc):
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        # timeout and bwrap share their own process session; terminate
+        # only this experiment. Never kill a pre-existing NUC service.
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=5)
+    except ProcessLookupError:
+        pass
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=5)
+
+
+def run(args, work, result):
+    base = baseline()
+    args.master = is_local_private(args.master)
+    args.receiver = is_local_private(args.receiver)
+    if args.master == args.receiver:
+        raise ValueError("Master and receiver must have distinct IPs")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as local:
+        local.bind((args.master, 0))  # verify master IP belongs to this NUC
+    root = args.root.expanduser().resolve()
+    volume = base.preflight(args.receiver, args.receiver_name)
+    if volume > args.max_volume:
+        raise RuntimeError("Receiver volume exceeds the configured test limit; use the app to lower it")
+    tools, exe = build(base, args, work, root, volume)
+    print("BUILD PASS; firmware read-only, temporary overlay only.", flush=True)
+    bridge = work / "bridge"
+    bridge.mkdir()
+    fifo = bridge / "audio.fifo"
+    os.mkfifo(fifo)
+    reader = subprocess.Popen([tools["cat"], str(fifo)], stdout=subprocess.DEVNULL,
+                              start_new_session=True)
+    proc = None
+    thread = None
+    joined = False
+    ready = threading.Event()
+    observed = set()
+    points = []
+    stamp_glitches = 0
+    lock = threading.Lock()
+    try:
+        cmd = [tools["timeout"], "--foreground", f"{args.seconds+55}s",
+               tools["bwrap"], "--unshare-all", "--share-net", "--die-with-parent",
+               "--new-session", "--ro-bind", str(root), "/guest",
+               "--ro-bind", str(Path(tools["qemu-mipsel"]).resolve()), "/qemu-mipsel",
+               "--ro-bind", str(exe), "/probe", "--ro-bind", str(work / "overlay"), "/overlay",
+               "--bind", str(bridge), "/pcm-bridge", "--proc", "/proc", "--dev", "/dev",
+               "--tmpfs", "/tmp", "--dir", "/var/run", "--", "/qemu-mipsel", "-L", "/guest",
+               "-E", "LD_LIBRARY_PATH=/overlay:/guest/system/workdir/lib:/guest/lib", "/probe"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace", bufsize=1, start_new_session=True)
+
+        def relay():
+            nonlocal stamp_glitches
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+                with lock:
+                    for m in ("WMRM INIT OK", "ENCODER MODE 1", "ENCODER MODE NOT ONE",
+                              "PCM WRITE OK", "CB8 SLAVE ADDED OK!", "SOUND INIT OK"):
+                        if m in line:
+                            observed.add(m)
+                    if "WMRM INIT OK" in line:
+                        ready.set()
+                    if "Stamp Glitch Detect" in line:
+                        stamp_glitches += 1
+                    pt = parse_input(line, args.sample_rate)
+                    if pt is not None and len(points) < 1000:
+                        points.append(pt)
+
+        thread = threading.Thread(target=relay, daemon=True)
+        thread.start()
+        if not ready.wait(8):
+            raise RuntimeError("No master init, join not attempted")
+        time.sleep(2)
+        if base.preflight(args.receiver, args.receiver_name) != volume:
+            raise RuntimeError("Receiver volume changed during build; rerun")
+        if proc.poll() is not None:
+            raise RuntimeError("Master stopped before join")
+        joined = True  # even if response times out, a join may have occurred
+        response = base.api(args.receiver, f"ConnectMasterAp:JoinGroupMaster:eth{args.master}:wifi0.0.0.0")
+        result["join_ack_ok"] = response.strip().lower() == "ok"
+        print("JOIN acknowledged:", result["join_ack_ok"], flush=True)
+        if not result["join_ack_ok"]:
+            raise RuntimeError("Device did not acknowledge join with OK; check group manually")
+        rc = proc.wait(timeout=args.seconds + 50)
+        thread.join(timeout=3)
+        result["exit_code"] = rc
+        with lock:
+            final = next((p for p in reversed(points) if p["kind"] == "final"), None)
+            valid = (rc == 0 and not thread.is_alive() and
+                     {"PCM WRITE OK", "ENCODER MODE 1", "CB8 SLAVE ADDED OK!"} <= observed and
+                     "ENCODER MODE NOT ONE" not in observed and final is not None and
+                     final["frames"] == args.sample_rate * args.seconds and final["clock_errors"] == 0)
+        result["sender_pass"] = bool(valid)
+        if not valid:
+            raise RuntimeError("Sender lifecycle, encoder mode or accepted sample count failed")
+        print("SENDER PASS — listening/receiver timing still require verification.", flush=True)
+    finally:
+        stop_process(proc)
+        stop_process(reader)
+        if proc is not None:
+            result.setdefault("exit_code", proc.poll())
+        if thread:
+            thread.join(timeout=3)
+        with lock:
+            result["markers"] = sorted(observed)
+            result["sender_local_stamp_glitches"] = stamp_glitches
+            result["input_timing"] = list(points)
+        if joined:
+            print("Check receiver group in WiiM Home; ungroup manually if needed.", flush=True)
+
+
+def report_write(path, result):
+    if path:
+        # Never overwrite previously acquired evidence.
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w") as file:
+            json.dump(result, file, indent=2)
+            file.write("\n")
+
+
+def compare_reports(paths):
+    rows = []
+    for path in paths:
+        if path.stat().st_size > 2_000_000:
+            raise ValueError("Report exceeds 2 MB")
+        data = json.loads(path.read_text())
+        if data.get("version") != "2.0.0-experimental":
+            raise ValueError("Unexpected report schema")
+        pts = data.get("input_timing", [])
+        final = next((p for p in reversed(pts) if p.get("kind") == "final"), {})
+        vals = [p["input_residual_ms"] for p in pts if isinstance(p.get("input_residual_ms"), (float,int))]
+        rows.append({"file": path.name, "settings": data["settings"],
+                     "sender_pass": data.get("sender_pass", False),
+                     "accepted_frames": final.get("frames"),
+                     "final_input_residual_ms": final.get("input_residual_ms"),
+                     "max_abs_input_residual_ms": max(map(abs,vals)) if vals else None,
+                     "sender_local_stamp_glitches": data.get("sender_local_stamp_glitches"),
+                     "receiver_audio_verified": False, "receiver_sync_verified": False})
+    return {"runs": rows, "note": "Input timing and sender local diagnostics only. Not wire PTS or receiver/acoustic sync."}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest="action", required=True)
+    subs.add_parser("plan", help="show the four-pair architecture without starting anything")
+    route = subs.add_parser("route", help="offline split of explicit 8-channel raw PCM")
+    route.add_argument("--input", type=Path, required=True)
+    route.add_argument("--out-dir", type=Path, required=True)
+    route.add_argument("--sample-rate", type=int, choices=RATES, default=48000)
+    compare = subs.add_parser("compare", help="compare saved sender telemetry reports offline")
+    compare.add_argument("reports", type=Path, nargs="+")
+    test = subs.add_parser("test", help="one named, owned, idle receiver; diagnostic tones only")
+    test.add_argument("--root", type=Path,
+                      default=Path.home() / "openwiim-lab/evidence/firmware/arylic-rootfs")
+    test.add_argument("--master")
+    test.add_argument("--receiver")
+    test.add_argument("--receiver-name")
+    test.add_argument("--sample-rate", type=int, choices=RATES, default=44100)
+    test.add_argument("--bitrate", type=int, choices=(128, 320), default=320)
+    test.add_argument("--seconds", type=int, choices=range(1, MAX_SECONDS + 1), metavar="1..120", default=12)
+    test.add_argument("--pair", choices=ROUTES, default="front")
+    test.add_argument("--renderer", choices=("legacy", "precise"), default="legacy")
+    test.add_argument("--pacing", choices=("relative", "absolute"), default="relative")
+    test.add_argument("--tone-dbfs", type=int, choices=(-26, -18, -12), default=-26)
+    test.add_argument("--max-volume", type=int, choices=range(1,101), metavar="1..100", default=60)
+    test.add_argument("--report", type=Path)
+    test.add_argument("--run", action="store_true", help="explicitly permit this one private-device join")
+    args = parser.parse_args()
+    if args.action == "plan":
+        print(json.dumps(plan(), indent=2))
+        return 0
+    if args.action == "route":
+        print(json.dumps(route_pcm(args.input, args.out_dir, args.sample_rate), indent=2))
+        return 0
+    if args.action == "compare":
+        if not 1 <= len(args.reports) <= 16:
+            parser.error("compare accepts at most 16 reports")
+        print(json.dumps(compare_reports(args.reports),indent=2))
+        return 0
+    if args.run and not all((args.master, args.receiver, args.receiver_name)):
+        parser.error("--run requires --master, --receiver and --receiver-name")
+    if args.report and args.report.exists():
+        parser.error("Report already exists; choose a fresh filename")
+    result = {"version": "2.0.0-experimental", "settings": {
+        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs")
+        }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
+        "receiver_audio_verified": False, "receiver_sync_verified": False}
+    if not args.run:
+        # Offline source/fixture preparation without external traffic or firmware required.
+        with tempfile.TemporaryDirectory(prefix="master-v2-prepare-") as directory:
+            work = Path(directory)
+            base = baseline()
+            (work / "test.S").write_text(generated_assembly(base,args.sample_rate,args.bitrate,5,args.pacing))
+            (work / "renderer.c").write_text(generated_renderer(base,args.sample_rate,args.renderer,args.pacing))
+            make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs,args.pair)
+            result["prepare_pass"] = (work / "test.pcm").stat().st_size == result["expected_frames"]*4
+        report_write(args.report,result)
+        print(json.dumps(result, indent=2))
+        return 0 if result["prepare_pass"] else 1
+    # Cooperating V2 runs cannot compete for the native fixed listener ports.
+    # Stop other, older experimental masters manually before --run.
+    with open(Path(tempfile.gettempdir()) / f"openwiim-master-v2-{os.getuid()}.lock", "a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            with tempfile.TemporaryDirectory(prefix="master-v2-") as directory:
+                run(args, Path(directory), result)
+        except (Exception, KeyboardInterrupt) as exc:
+            result["error_type"] = type(exc).__name__
+            print("Experiment failed:", str(exc), file=sys.stderr)
+        finally:
+            report_write(args.report,result)
+    print(json.dumps(result,indent=2))
+    return 0 if result["sender_pass"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

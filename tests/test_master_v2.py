@@ -1,0 +1,143 @@
+import array
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("master_v2", REPO / "tools/master-v2.py")
+v2 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(v2)
+
+
+class MasterV2Tests(unittest.TestCase):
+    def test_exact_router_and_channels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "in.pcm"
+            frames = [(1,2,3,4,5,6,7,8), (-1,-2,-3,-4,-5,-6,-7,-8)]
+            src.write_bytes(b"".join(struct.pack("<8h", *f) for f in frames))
+            out = Path(tmp) / "pairs"
+            result = v2.route_pcm(src, out, 48000)
+            self.assertEqual(result["frames"],2)
+            for name, cfg in v2.ROUTES.items():
+                lo = cfg[2]
+                expected = b"".join(struct.pack("<2h", *f[lo:lo+2]) for f in frames)
+                self.assertEqual((out / (name + ".pcm")).read_bytes(), expected)
+            with self.assertRaises(FileExistsError):
+                v2.route_pcm(src,out,48000)
+
+    def test_router_rejects_bad_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"bad.pcm"
+            p.write_bytes(b"x"*15)
+            with self.assertRaises(ValueError):
+                v2.route_pcm(p,Path(tmp)/"pairs",48000)
+
+    def test_tones_both_rates_all_pairs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"tone.pcm"
+            for rate in v2.RATES:
+                for pair in v2.ROUTES:
+                    v2.make_tone(p,rate,1,-18,pair)
+                    self.assertEqual(p.stat().st_size,rate*4)
+                    frames = list(struct.iter_unpack("<2h", p.read_bytes()))
+                    self.assertEqual(frames[0],(0,0))
+                    self.assertEqual(frames[-1],(0,0))
+                    self.assertLessEqual(max(abs(i) for f in frames for i in f),4126)
+                    self.assertTrue(any(l != r for l,r in frames))
+
+    def test_generation_all_combinations(self):
+        base = v2.baseline()
+        for rate in v2.RATES:
+            for pacing in ("relative","absolute"):
+                asm = v2.generated_assembly(base,rate,320,50,pacing)
+                self.assertEqual(asm.count("%call16(mv2_note)"),1)
+                self.assertIn("sw $v0,20($sp)",asm)
+                self.assertIn("lw $v0,20($sp)",asm)
+                self.assertEqual(asm.count("%call16(mv2_report)"),1)
+                self.assertIn(f".word 1,2,{rate},2,0,0",asm)
+                for renderer in ("legacy","precise"):
+                    c = v2.generated_renderer(base,rate,renderer,pacing)
+                    self.assertIn(f"#define RATE {rate}U",c)
+                    self.assertEqual("mv2_consume(" in c, renderer=="precise")
+                    self.assertEqual("int lab_pace(" in c,pacing=="absolute")
+                    self.assertIn("void mv2_report(void)",c)
+
+    def test_parse_and_compare(self):
+        line = "MV2_INPUT final writes=100 frames=45124 first_frames=1024 elapsed_ns=1002000000 clock_errors=0"
+        p = v2.parse_input(line,44100)
+        self.assertEqual(p["expected_ns"],1e9)
+        self.assertAlmostEqual(p["input_residual_ms"],2)
+        self.assertIsNone(v2.parse_input(line.replace("45124","4"),44100))
+        self.assertIsNone(v2.parse_input("garbage",44100))
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/"report.json"
+            v2.report_write(file, {"version":"2.0.0-experimental","settings":{},
+                                   "sender_pass":True,"input_timing":[p]})
+            report = v2.compare_reports([file])
+            self.assertEqual(report["runs"][0]["final_input_residual_ms"],2)
+            self.assertFalse(report["runs"][0]["receiver_sync_verified"])
+            with self.assertRaises(FileExistsError):
+                v2.report_write(file, {})
+
+    def test_scope_and_plan(self):
+        self.assertEqual(v2.is_local_private("192.168.50.10"),"192.168.50.10")
+        for bad in ("8.8.8.8","127.0.0.1","169.254.1.1","0.0.0.0"):
+            with self.assertRaises(ValueError):
+                v2.is_local_private(bad)
+        self.assertEqual(v2.plan()["live_receiver_limit"],1)
+        self.assertEqual(len(v2.plan()["pairs"]),4)
+
+    @unittest.skipUnless(shutil.which("gcc"),"host compiler unavailable")
+    def test_clock_math_compiled(self):
+        # Simulate both rates and variable poll spacing, no NUC or network.
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/"clock.c"
+            exe = Path(tmp)/"clock"
+            src.write_text(r'''
+#include <assert.h>
+#include "clock_core.h"
+int main(void) {
+    for (unsigned rate=44100; rate<=48000; rate+=3900) {
+        unsigned q=2048, f=0;
+        unsigned long long elapsed=0;
+        for (int i=0;i<1000;i++) {
+            unsigned long long ns = 10000 + (i*37)%12000;
+            elapsed += ns;
+            assert(mv2_consume(&q,&f,rate,ns)==0);
+        }
+        assert(q == 2048 - elapsed*rate/1000000000ULL);
+        assert(f == elapsed*rate%1000000000ULL);
+        assert(mv2_consume(&q,&f,rate,5000000000ULL)==0);
+        assert(q==0 && f==0);
+        assert(mv2_consume(&q,&f,rate,10001ULL)==0);
+        assert(q==0 && f==0);
+    }
+    return 0;
+}
+''')
+            subprocess.run(["gcc","-std=c99","-Wall","-Wextra","-Werror",
+                            "-I",str(v2.V2_SOURCE),str(src),"-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
+
+    @unittest.skipUnless(shutil.which("gcc"),"host compiler unavailable")
+    def test_renderers_host_compile(self):
+        base=v2.baseline()
+        with tempfile.TemporaryDirectory() as tmp:
+            src=Path(tmp)/"renderer.c"
+            for rate in v2.RATES:
+                for renderer in ("legacy","precise"):
+                    for pacing in ("relative","absolute"):
+                        src.write_text(v2.generated_renderer(base,rate,renderer,pacing))
+                        subprocess.run(["gcc","-std=c99","-fno-builtin","-fPIC","-c",
+                                        "-I",str(v2.V2_SOURCE),str(src),
+                                        "-o",str(Path(tmp)/"renderer.o")],check=True)
+        # Host C compilation, not a MIPS/uClibc or firmware ABI test.
+
+
+if __name__ == "__main__":
+    unittest.main()
