@@ -68,33 +68,41 @@ def unpack_gzip(raw):
     except (OSError, EOFError, zlib.error) as exc:
         raise ValueError("Diagnostic gzip integrity check failed.") from exc
 
-def tar_log(raw):
-    # No extraction to disk and no following links. Ignore other files.
-    found = None
+def archive_member(raw):
+    # Pro/Ultra Android-family archives use application.log; Mini uses sys.log.
+    # Only regular, explicitly named members are read; nothing is extracted.
+    found = {}
     try:
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
             for index, member in enumerate(tar):
                 if index >= 256:
                     raise ValueError("Too many diagnostic archive members.")
-                if member.name not in ("sys.log", "./sys.log"):
+                name = member.name.removeprefix("./")
+                if name not in ("sys.log", "application.log"):
                     continue
-                if found is not None or not member.isfile() or not 0 < member.size <= MAX_PLAIN:
-                    raise ValueError("Invalid or ambiguous sys.log archive member.")
+                if name in found or not member.isfile() or not 0 < member.size <= MAX_PLAIN:
+                    raise ValueError("Invalid or ambiguous diagnostic log member.")
                 with tar.extractfile(member) as f:
-                    found = f.read(MAX_PLAIN + 1)
-                if len(found) != member.size:
-                    raise ValueError("Truncated sys.log archive member.")
+                    data = f.read(MAX_PLAIN + 1)
+                if len(data) != member.size:
+                    raise ValueError("Truncated diagnostic log member.")
+                found[name] = data
     except (tarfile.TarError, OSError, EOFError) as exc:
         raise ValueError("Invalid diagnostic TAR archive.") from exc
-    if found is None:
-        raise ValueError("No regular sys.log member in diagnostic archive.")
-    return found
+    for name in ("sys.log", "application.log"):
+        if name in found:
+            return found[name], name
+    raise ValueError("No regular sys.log or application.log member in diagnostic archive.")
+
+
+def tar_log(raw):
+    return archive_member(raw)[0]
 
 def is_log(raw):
     # Only accept timestamped device logs, never an arbitrary HTML/API error.
     # Reject binary containers even when a member contains timestamped log lines.
     prefix = raw[:262144]
-    return b"\0" not in prefix and bool(re.search(rb"(?m)^\[\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\]", prefix))
+    return b"\0" not in prefix and bool(re.search(rb"(?m)^(?:\[\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\]|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", prefix))
 
 def decode(raw, mask_path=None):
     if not raw or len(raw) > MAX_INPUT:
@@ -109,9 +117,17 @@ def decode(raw, mask_path=None):
         if not mask_path or not Path(mask_path).is_file():
             raise ValueError("Unknown or encoded log. Configure a local reference mask or import a decoded sys.log.")
         mask = read_bounded(mask_path, MASK_LENGTH)
-        data = unpack_gzip(xor_bytes(raw, mask))
+        decoded = xor_bytes(raw, mask)
+        if is_log(decoded):
+            return decoded, "local-reference/text"
+        data = unpack_gzip(decoded)
         kind = "local-reference"
-    log = data if is_log(data) else tar_log(data)
+    if is_log(data):
+        log = data
+    else:
+        log, name = archive_member(data)
+        if name != "sys.log":
+            kind += "/" + name
     if not is_log(log):
         raise ValueError("Decoded diagnostic data is not a recognized timestamped log.")
     return log, kind
@@ -131,6 +147,9 @@ def analyze(log, kind):
     current = None
     sessions = []
     total = 0
+    first_timestamp = last_timestamp = None
+    wmrm_lines = 0
+    day_last = {}
     def close(end):
         nonlocal current, total
         if current is None:
@@ -147,6 +166,15 @@ def analyze(log, kind):
         current = None
     for line in io.BytesIO(log):
         line = line.decode("utf-8", errors="replace")
+        timestamp = re.search(STAMP,line)
+        if timestamp:
+            stamp = timestamp[1]
+            first_timestamp = min(first_timestamp or stamp, stamp)
+            last_timestamp = max(last_timestamp or stamp, stamp)
+            day = stamp[:5]
+            if day in day_last or len(day_last) < 400:
+                day_last[day] = max(day_last.get(day, stamp), stamp)
+        wmrm_lines += "[wmrmplayer]" in line
         match = FIRST.search(line)
         if match:
             close(None)
@@ -175,7 +203,7 @@ def analyze(log, kind):
             close(stamp[1] if stamp else None)
     close(None)
     return dict(format=kind, log_bytes=len(log), session_count=total,
-                sessions=sessions,
+                sessions=sessions, first_timestamp=first_timestamp, last_timestamp=last_timestamp, wmrm_lines=wmrm_lines, day_last_timestamps=list(day_last.values()),
                 limitations="Log-reported renderer rates and underrun lines only. Not physical DAC rate, acoustic synchronization or proof of gap-free playback. An unfinished or rotated log can omit events; the final cache-empty event may be normal at stop. No private log lines exported.")
 
 def main():

@@ -140,10 +140,11 @@ These research milestones are not release-version commitments.
 ## Diagnostics and Master V2 integration (2026-12-29)
 - [x] Local diagnostics workspace: fixed device log download, optional local decoder, WMRM session summary and exports.
 - [x] Import Master V2 TCP PCAPs and sender run JSONs into the UI.
-- [ ] Hardware-verify fresh syslog generation and download on Ultra, Pro and Mini.
-- [ ] Correlate run start/end, capture sessions and receiver diagnostics automatically; keep timestamps and identifiers local.
-- [ ] Generate bounded copyable per-receiver tcpdump and Master V2 test commands; no privileged browser commands.
-- [ ] Add local research session bundles, labels, experiment history and regression comparisons.
+- [ ] Hardware-verify fixed experimental syslog-refresh command and fresh downloads on Ultra, Pro and Mini; Pro archive structure and stale file confirmed.
+- [x] Associate captured first media and unique receiver log timestamp/rate, flag stale/missing diagnostics; hardware clock validation remains pending.
+- [x] Opt-in bounded Master V2 test form, automatic non-root filtered dumpcap, stop and local run evidence bundle. No arbitrary or privileged shell commands.
+- [x] Private per-test evidence bundles and persistent run history.
+- [ ] Compare multiple automated runs across hardware and add custom research labels/matrices.
 - [ ] Promote the 8192-frame absolute-pacing MP3 prototype after multi-receiver playback and measured synchronization.
 - [ ] Compare native modern PCM references with A31 PCM on Pro/Mini; receiver initialization remains unresolved.
 - [ ] Integrate UMIK-1 acoustic checks and independent channel-routing verification before any 5.1.2 playback claim.

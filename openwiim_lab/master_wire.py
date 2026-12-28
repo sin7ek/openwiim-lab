@@ -181,7 +181,7 @@ def clock_report(f):
             "estimated_offset_change_ms":round(median(offset[-10:])-median(offset[:10]),6) if len(offset)>=20 else None}
 
 
-def analyze(blob):
+def analyze(blob, *, local_timing=False):
     flows,count,duration=session_flows(blob)
     sessions=[]
     for f in flows:
@@ -198,6 +198,8 @@ def analyze(blob):
             if len(rates)!=1:
                 raise ValueError("No media or mixed/unvalidated rate")
             rate=rates.pop()
+            if local_timing:
+                row["_local_first_media_ns"]=media[0][5]
             d=[(b[5]-a[5])/1e6 for a,b in zip(media,media[1:])]
             codec_counts=Counter(r[6] for r in media)
             frame_counts=Counter()

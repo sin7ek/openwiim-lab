@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — 2026-12-29
+
+- Add opt-in non-root Master V2 Audio tests UI, typed presets, cancellation, automatic filtered dumpcap acquisition, before/after receiver archive fingerprints, local report analysis and per-run private ZIP bundles.
+- Decode Pro-style application.log archives as well as Mini sys.log, reuse the existing 10240-byte mask format from openwiim-syslog-decode-v2.py, and report timestamp ranges and stale archives.
+- Associate a unique log session with captured media start/rate where possible. Experimental getSyslog-style local refresh request still requires hardware validation. No automatic ungroup or volume adjustment.
+
 ## 0.6.0 — 2026-12-29
 
 - Add Diagnostics workspace: registered-device syslog download, bounded local decoding and per-session WMRM renderer rates, underrun and cache counters. No device log or decode mask is distributed.

@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 import base64
 import ipaddress
 import os
@@ -19,13 +20,17 @@ from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as
 from .group_control import profile_plan, activation_command, verified, uuid_key
 from .research import (PROBES, summarize, preview_height_pair, plan_height_create,
                        verify_height_create, backup_profiles, plan_height_delete, verify_height_delete)
-from . import firmware, transport, ota_capture, syslog, master_wire, master_report
+from . import firmware, transport, ota_capture, syslog, master_wire, master_report, audio_tests
 
 STATIC = Path(__file__).parent / "static"
 
 
 class Target(BaseModel):
     ip: str
+
+
+class SyslogTarget(Target):
+    refresh: bool = False
 
 
 class GroupRequest(Target):
@@ -76,7 +81,15 @@ def create_app(db_path=None):
     group_control = os.environ.get("OPENWIIM_GROUP_CONTROL") == "1"
     height_control = group_control and os.environ.get("OPENWIIM_HEIGHT_CONTROL") == "1"
     profile_write = height_control and os.environ.get("OPENWIIM_PROFILE_WRITE") == "1"
-    app = FastAPI(title="OpenWiiM Lab", version=__version__, docs_url=None, redoc_url=None)
+    audio_runner = audio_tests.Runner(store.path.parent / "audio-tests", mask_path,
+                                       enabled=os.environ.get("OPENWIIM_AUDIO_TESTS") == "1" and os.geteuid() != 0)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        await audio_runner.close()
+
+    app = FastAPI(title="OpenWiiM Lab", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     lock = asyncio.Lock()
 
     @app.middleware("http")
@@ -100,6 +113,10 @@ def create_app(db_path=None):
             if not valid:
                 return JSONResponse({"detail": "Authentication required."}, status_code=401,
                                     headers={"WWW-Authenticate": 'Basic realm="OpenWiiM Lab"'})
+        # Do not let another browser operation issue device commands during an active test.
+        if (audio_runner.task and not audio_runner.task.done() and request.method == "POST"
+                and not request.url.path.startswith("/api/audio-tests/")):
+            return JSONResponse({"detail":"An audio test is active. Wait or stop it first."},status_code=409)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -376,15 +393,19 @@ def create_app(db_path=None):
                 "wire_max_bytes": master_wire.MAX_CAPTURE, "report_max_bytes": master_report.MAX_INPUT}
 
     @app.post("/api/diagnostics/syslog/fetch")
-    async def diagnostic_fetch(req: Target):
+    async def diagnostic_fetch(req: SyslogTarget):
         async with lock:
             d = await research_identity(req.ip)
+            refresh_result = {"outcome":"not_requested"}
             try:
+                if req.refresh:
+                    refresh_result = await audio_tests.fresh_request(d)
+                    await asyncio.sleep(2)
                 raw = await syslog.fetch_archive(d["ip"], d["scheme"])
             except (ValueError, OSError, TimeoutError, httpx.HTTPError) as exc:
                 raise HTTPException(502, "Could not download device sys.log: " + (str(exc) or type(exc).__name__)) from exc
         return Response(raw, media_type="application/octet-stream",
-                        headers={"Content-Disposition": 'attachment; filename="wiim-sys.log"'})
+                        headers={"Content-Disposition": 'attachment; filename="wiim-sys.log"', "X-Refresh-Outcome": refresh_result.get("outcome","unknown")})
 
     @app.post("/api/diagnostics/syslog/analyze")
     async def diagnostic_analyze(request: Request):
@@ -451,6 +472,47 @@ def create_app(db_path=None):
                 return await asyncio.to_thread(transport.analyze, raw)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/audio-tests/info")
+    async def audio_test_info():
+        return audio_runner.info()
+
+    @app.get("/api/audio-tests/runs")
+    async def audio_test_runs():
+        return audio_runner.history()
+
+    @app.post("/api/audio-tests/start")
+    async def audio_test_start(req: audio_tests.Settings):
+        if not audio_runner.enabled or not req.confirm:
+            raise HTTPException(403,"Enable OPENWIIM_AUDIO_TESTS=1 in the non-root lab service and explicitly confirm playback.")
+        async with lock:
+            if audio_runner.task and not audio_runner.task.done():
+                raise HTTPException(409,"An audio test is in progress.")
+            d = await research_identity(req.ip)
+            try:
+                return await audio_runner.start(req,d)
+            except (ValueError,OSError) as exc:
+                raise HTTPException(400,str(exc)) from exc
+
+    @app.get("/api/audio-tests/runs/{rid}")
+    async def audio_test_state(rid: str):
+        try:return audio_runner.read(rid)
+        except (ValueError,OSError) as exc:raise HTTPException(404,"Audio test not found.") from exc
+
+    @app.post("/api/audio-tests/runs/{rid}/stop")
+    async def audio_test_stop(rid: str):
+        try:
+            await audio_runner.stop(rid)
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        return {"stop_requested":True,"note":"Allow Master V2 to clean up; verify receiver grouping in WiiM Home."}
+
+    @app.get("/api/audio-tests/runs/{rid}/files/{name}")
+    async def audio_test_file(rid: str,name: str):
+        try:path=audio_runner.file(rid,name)
+        except (ValueError,OSError) as exc:raise HTTPException(404,"Evidence file not available.") from exc
+        # The ZIP or raw file may contain private information. Never serve as HTML.
+        return FileResponse(path,media_type="application/octet-stream",filename=name)
 
     @app.post("/api/scan")
     async def scan_device(req: Target):

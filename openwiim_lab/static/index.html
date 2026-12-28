@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.6.0"></script>
+<script defer src="/static/app.js?v=0.7.0"></script>
 </head>
 <body>
 <div class="shell">
@@ -16,6 +16,7 @@
     <button class="nav" data-tab="firmware">Firmware explorer</button>
     <button class="nav" data-tab="transport">Transport analyzer</button>
     <button class="nav" data-tab="diagnostics">Diagnostics</button>
+    <button class="nav" data-tab="audioTests">Audio tests</button>
     <button class="nav" data-tab="scanner">API scanner</button>
     <button class="nav" data-tab="console">API console</button>
     <button class="nav" data-tab="upnp">UPnP explorer</button>
@@ -104,7 +105,7 @@
   <div class="panel">
     <h2>Receiver syslog</h2>
     <p>Retrieve the current diagnostic archive from a registered player, or import a saved log. Logs and decoded results stay in memory; no upload to cloud services or database storage. A downloaded archive may be older than the current playback session.</p>
-    <div class="toolbar"><label>Player<select id="diagDevice" class="device-select"></select></label><button id="diagFetch" class="primary">Fetch &amp; analyze syslog</button></div>
+    <div class="toolbar"><label>Player<select id="diagDevice" class="device-select"></select></label><label class="check"><input type="checkbox" id="diagRefresh">Request fresh archive (experimental)</label><button id="diagFetch" class="primary">Fetch &amp; analyze syslog</button></div>
     <div class="toolbar"><label>Saved diagnostic file<input id="diagFile" type="file" accept=".log,.gz,.tgz,.tar,.bin"></label><button id="diagImport">Analyze file</button><button id="diagRawDownload">Download original</button><button id="diagDecodeDownload">Download decoded sys.log</button></div>
     <p id="diagMask" class="subtle">Checking local decoder configuration…</p>
     <p id="diagLogNote" role="status" class="subtle">No log selected.</p>
@@ -127,6 +128,49 @@
     <div class="toolbar"><label>Reports<input id="diagReportFiles" type="file" accept=".json" multiple></label><button id="diagReportsRead" class="primary">Compare reports</button><button id="diagReportsExport">Download summary</button></div>
     <div class="table-wrap"><table><thead><tr><th>Run</th><th>Codec / rate</th><th>Sender</th><th>Queue frames</th><th>Completion residual (ms)</th><th>Unserved audio (ms)</th><th>Stamp glitches</th><th>Receiver verified</th></tr></thead><tbody id="diagReportRows"></tbody></table></div>
     <p id="diagReportNote" class="subtle">No reports compared.</p>
+  </div>
+</section>
+<section id="audioTests" class="page" hidden>
+  <div class="panel">
+    <div class="section-title"><h2>Master V2 experiment</h2><span id="audioReady" class="subtle">Checking local setup…</span></div>
+    <p>Run a synthetic stereo tone on one standalone, stopped player. Master V2 checks receiver identity, state and volume; no automatic volume increase. Capture and playback run on this NUC, not the browser.</p>
+    <form id="audioForm">
+      <div class="toolbar">
+        <label>Receiver<select id="audioDevice" class="device-select" required></select></label>
+        <label>Codec<select id="audioCodec"><option value="mp3" selected>MP3</option><option value="pcm">PCM (experimental)</option></select></label>
+        <label>Sample rate<select id="audioRate"><option value="48000" selected>48 kHz</option><option value="44100">44.1 kHz</option></select></label>
+        <label id="audioBitrateWrap">Bitrate<select id="audioBitrate"><option value="320" selected>320 kbps</option><option value="128">128 kbps</option></select></label>
+        <label>Duration<select id="audioSeconds"><option value="12">12 seconds</option><option value="30" selected>30 seconds</option><option value="60">60 seconds</option><option value="120">120 seconds</option></select></label>
+      </div>
+      <details open><summary>Renderer and test settings</summary>
+        <div class="toolbar">
+          <label>Channel pair<select id="audioPair"><option value="front" selected>Front L/R</option><option value="center-sub">Center / LFE</option><option value="surround">Surround L/R</option><option value="height">Height L/R</option></select></label>
+          <label>Renderer<select id="audioRenderer"><option value="precise" selected>Precise</option><option value="legacy">Legacy</option></select></label>
+          <label>Pacing<select id="audioPacing"><option value="absolute" selected>Absolute</option><option value="relative">Relative</option></select></label>
+          <label>Local sink<select id="audioSink"><option value="discard" selected>Discard (no local FIFO)</option><option value="fifo">FIFO</option></select></label>
+          <label>Buffer frames<select id="audioQueue"><option value="8192" selected>8192</option><option value="4096">4096</option><option value="2048">2048</option></select></label>
+          <label>Tone level<select id="audioLevel"><option value="-26" selected>−26 dBFS</option><option value="-18">−18 dBFS</option><option value="-12">−12 dBFS</option></select></label>
+          <label>Volume ceiling (%)<input type="number" id="audioVolume" value="35" min="1" max="60" required></label>
+        </div>
+      </details>
+      <div class="checks">
+        <label class="check"><input id="audioProbe" type="checkbox" checked>Virtual queue probe</label>
+        <label class="check"><input id="audioCapture" type="checkbox" checked>Capture native WMRM traffic</label>
+        <label class="check"><input id="audioLog" type="checkbox" checked>Collect receiver syslog before/after</label>
+        <label class="check"><input id="audioFresh" type="checkbox" checked>Request fresh archive (experimental)</label>
+      </div>
+      <div class="inline wrap-actions"><button type="submit" class="primary" id="audioStart">Start audio test</button><button type="button" id="audioStop">Stop active test</button><button type="button" id="audioRefresh">Refresh run history</button></div>
+      <p class="subtle">One receiver only. Pair labels change the test tone/routing fixture; they do not prove independent 5.1.2 channel playback. Ungroup the player and set a comfortable volume before starting.</p>
+    </form>
+  </div>
+  <div class="panel">
+    <div class="section-title"><h2>Test run</h2><button id="audioBundle">Download evidence ZIP</button></div>
+    <div class="toolbar"><label>Saved run<select id="audioRunSelect"></select></label><span id="audioRunStatus" role="status" class="subtle">No run selected.</span></div>
+    <div id="audioWarnings" class="group-warnings"></div>
+    <div id="audioMetrics" class="table-wrap"></div>
+    <div id="audioFiles" class="inline wrap-actions"></div>
+    <details><summary>Analysis details</summary><pre id="audioResult">No run selected.</pre></details>
+    <p class="subtle">The evidence bundle stays on the NUC. Sender success, TCP timestamps and receiver log lines are not acoustic synchronization measurements.</p>
   </div>
 </section>
 <section id="scanner" class="page" hidden>

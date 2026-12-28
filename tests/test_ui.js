@@ -59,4 +59,24 @@ assert.equal(ids.diagWireRows.children[0].children[6].textContent,0.012);
 ids.diagReportFiles.files=[reportFile];ids.diagReportsRead.click();await flush();
 assert.equal(ids.diagReportRows.children[0].children[2].textContent,"PASS");
 ids.diagReportsExport.click();await flush();assert.equal(JSON.parse(blobs.at(-1))[0].queue_frames,8192);
-console.log("JS mock-DOM monitor, activation, height controls and diagnostics passed");})().catch(e=>{console.error(e);process.exit(1)});
+// Audio test form: verify the exact structured settings, explicit consent and evidence link.
+let audioRequest=null;
+const savedRun={id:"a".repeat(32),status:"completed",stage:"Finished",created:new Date().toISOString(),
+ receiver:{name:"Center",ip:device.ip},analysis:{sender:{sender_pass:true,completion_residual_ms:2,virtual_unserved_ms:0},receiver:{last_timestamp:"12-29 01:02:05.000"}},warnings:[],files:["sender.json","evidence.zip"]};
+ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,rootfs_available:true,capture_tool_available:true,decoder_mask_available:true,active:null};
+ if(path.endsWith("/audio-tests/runs"))return [savedRun];
+ if(path.endsWith("/audio-tests/start")){audioRequest=JSON.parse(options.body);return savedRun}
+ if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
+ throw Error("Unexpected audio test route "+path);
+}});
+await vm.runInContext("audioLoad()",ctx);
+for(const [id,value] of Object.entries({audioDevice:device.ip,audioCodec:"pcm",audioRate:"44100",audioBitrate:"320",audioSeconds:"30",audioPair:"front",audioRenderer:"precise",audioPacing:"absolute",audioSink:"discard",audioQueue:"8192",audioLevel:"-26",audioVolume:"35"}))ids[id].value=value;
+ids.audioCapture.checked=true;ids.audioProbe.checked=true;ids.audioLog.checked=true;ids.audioFresh.checked=true;
+ids.audioForm.onsubmit({preventDefault(){}});await flush();
+assert(audioRequest?.confirm);assert.equal(audioRequest.codec,"pcm");assert.equal(audioRequest.queue_frames,8192);
+assert.equal(audioRequest.sample_rate,44100);assert.equal(audioRequest.seconds,30);assert(audioRequest.capture&&audioRequest.receiver_log&&audioRequest.refresh_log);
+assert(confirmation.includes("diagnostic tone"));assert(ids.audioRunStatus.textContent.includes("COMPLETED"));
+ids.audioBundle.click();await flush();assert(downloads.at(-1).endsWith(".zip"));
+ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.audioQueue.value,"2048");assert.equal(ids.audioProbe.checked,false);
+console.log("JS mock-DOM monitor, activation, diagnostics and audio test form passed");})().catch(e=>{console.error(e);process.exit(1)});

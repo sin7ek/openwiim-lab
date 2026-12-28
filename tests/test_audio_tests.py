@@ -1,0 +1,141 @@
+import asyncio
+from datetime import datetime
+import gzip
+import io
+import json
+import os
+from pathlib import Path
+import struct
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+import zipfile
+
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from openwiim_lab import audio_tests as a, syslog, network
+from openwiim_lab.app import create_app
+from test_diagnostics import LOG, archive
+
+D={"ip":"192.168.10.11","name":"Center","scheme":"https","uuid":"test"}
+
+class SettingsTests(unittest.TestCase):
+    def test_validate_and_build_commands(self):
+        for opts in ({"ip":"8.8.8.8"},{"seconds":121},{"max_volume":61},{"renderer":"legacy"},{"codec":"bogus"},{"command":"id"}):
+            with self.assertRaises(ValidationError):
+                a.Settings(**({"ip":D["ip"]}|opts))
+        s=a.Settings(ip=D["ip"],codec="pcm",confirm=True)
+        args=a.make_command(s,D,"192.168.10.5",Path("/tmp/master.py"),Path("/tmp/root"),Path("/tmp/run"))
+        self.assertIn("--run",args)
+        self.assertIn("--receiver-name=Center",args)
+        self.assertNotIn("--bitrate",args)
+        self.assertEqual(args[args.index("--queue-frames")+1],"8192")
+        cap=a.capture_command("/usr/bin/dumpcap","eth0","192.168.10.5",D["ip"],30,Path("/tmp/test.pcap"))
+        self.assertIn("pcap",cap)
+        self.assertIn("filesize:60000",cap)
+        self.assertIn("host 192.168.10.5 and host 192.168.10.11",cap[cap.index("-f")+1])
+        self.assertNotIn("sudo",cap)
+        with self.assertRaises(ValueError):a.capture_command("dumpcap","any;id","192.168.10.5",D["ip"],30,Path("/tmp/cap"))
+
+    def test_freshness_and_correlation(self):
+        r=syslog.analyze(LOG,"plain")
+        start=datetime(2026,12,29,1,2,3).astimezone()
+        fresh=a.freshness(r,start.isoformat(),False)
+        self.assertEqual(fresh["status"],"timestamp_plausible_not_session_verified")
+        self.assertEqual(a.freshness(r,start.isoformat(),True)["status"],"unchanged_archive")
+        self.assertEqual(a.freshness({"day_last_timestamps":["12-27 20:22:06.894"]},start.isoformat(),False)["status"],"timestamps_before_run")
+        wire={"sessions":[{"status":"analyzed","sample_rate":44100,"_local_first_media_ns":int(start.timestamp()*1e9)}]}
+        matched=a.correlate(wire,r,fresh)
+        self.assertEqual(matched["status"],"matched log session")
+        self.assertEqual(matched["underruns"],1)
+        self.assertTrue(matched["renderer_rate_mismatch"])
+        self.assertEqual(a.correlate(wire,r,{"archive_unchanged":True})["status"],"unverified")
+
+    def test_application_log_archive(self):
+        f=io.BytesIO()
+        with tarfile.open(fileobj=f,mode="w") as tar:
+            info=tarfile.TarInfo("./application.log")
+            info.size=len(LOG);tar.addfile(info,io.BytesIO(LOG))
+        log,kind=syslog.decode(gzip.compress(f.getvalue()))
+        self.assertEqual(log,LOG);self.assertEqual(kind,"gzip/application.log")
+
+class RunnerTests(unittest.IsolatedAsyncioTestCase):
+    def setup_runner(self,tmp):
+        p=Path(tmp);master=p/"master";root=p/"root";(master/"tools").mkdir(parents=True)
+        (root/"system/workdir/lib").mkdir(parents=True)
+        (root/"system/workdir/lib/libwmrm.so").touch()
+        return a.Runner(p/"runs",p/"mask",True,master,root)
+
+    async def test_complete_run_and_private_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r=self.setup_runner(tmp)
+            # Controlled local fake sender, no hardware or network.
+            r.script.write_text('''import json,sys
+from pathlib import Path
+args=sys.argv
+def get(k):return args[args.index(k)+1]
+rate=int(get("--sample-rate"))
+n=rate*int(get("--seconds"))
+Path(get("--report")).write_text(json.dumps({"version":"2.0.0-experimental","settings":{"sample_rate":rate,"codec":"mp3","seconds":1,"queue_frames":8192},"sender_pass":True,"input_timing":[{"kind":"final","frames":n,"elapsed_ns":1000000000}],"virtual_queue_samples":[]}))
+''')
+            capture=Path(tmp)/"dumpcap";capture.write_text('''#!/usr/bin/env python3
+import sys,struct,time,signal
+def stop(*args):sys.exit(0)
+signal.signal(signal.SIGINT,stop)
+with open(sys.argv[sys.argv.index("-w")+1],"wb") as f:
+ f.write(struct.pack("<IHHIIII",0xa1b2c3d4,2,4,0,0,65535,1))
+while True:time.sleep(.05)
+''');capture.chmod(0o700)
+            which=a.shutil.which
+            with patch.object(a.shutil,"which",side_effect=lambda name:str(capture) if name=="dumpcap" else which(name)),patch.object(a,"get_route",AsyncMock(return_value=("192.168.10.5","eth0"))),patch.object(syslog,"fetch_archive",AsyncMock(side_effect=[LOG,LOG+b"\n[12-29 01:04:00.001][wmrmplayer] extra\n"])),patch.object(network,"identify",AsyncMock(return_value=D)):
+                s=a.Settings(ip=D["ip"],seconds=1,confirm=True,refresh_log=False)
+                first=await r.start(s,D)
+                with self.assertRaises(ValueError):await r.start(s,D)
+                await asyncio.wait_for(r.task,15)
+            final=r.read(first["id"])
+            self.assertEqual(final["status"],"completed",final)
+            self.assertTrue(final["analysis"]["sender"]["sender_pass"])
+            self.assertEqual(final["analysis"]["wire"]["capture_packets"],0)
+            self.assertFalse(final["analysis"]["freshness"]["archive_unchanged"])
+            self.assertIn("evidence.zip",final["files"])
+            with zipfile.ZipFile(r.file(first["id"],"evidence.zip")) as z:
+                self.assertIn("receiver-decoded.log",z.namelist())
+                self.assertIn("sender.json",z.namelist())
+                self.assertNotIn("mask",z.namelist())
+            with self.assertRaises(FileNotFoundError):r.file(first["id"],"../mask")
+            self.assertEqual((r.base/first["id"]).stat().st_mode & 0o777,0o700)
+
+    async def test_capture_failure_prevents_playback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r=self.setup_runner(tmp)
+            r.script.write_text('raise RuntimeError("MUST NOT RUN")')
+            s=a.Settings(ip=D["ip"],seconds=1,confirm=True,receiver_log=False)
+            with patch.object(a,"get_route",AsyncMock(return_value=("192.168.10.5","eth0"))),patch.object(a.shutil,"which",return_value="/bin/false"):
+                row=await r.start(s,D)
+                await asyncio.wait_for(r.task,10)
+            final=r.read(row["id"])
+            self.assertEqual(final["status"],"failed")
+            self.assertNotIn("sender.log",final["files"])
+            self.assertTrue(any("no audio sent" in v for v in final["warnings"]))
+
+    async def test_cancel_before_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r=self.setup_runner(tmp);r.script.write_text('raise RuntimeError("MUST NOT RUN")')
+            with patch.object(a,"get_route",AsyncMock(return_value=("192.168.10.5","eth0"))):
+                row=await r.start(a.Settings(ip=D["ip"],seconds=1,confirm=True,capture=False,receiver_log=False),D)
+                await r.stop(row["id"])
+                await asyncio.wait_for(r.task,5)
+            self.assertEqual(r.read(row["id"])["status"],"cancelled")
+            self.assertNotIn("sender.log",r.read(row["id"])["files"])
+
+class ApiTests(unittest.TestCase):
+    def test_disabled_default(self):
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"OPENWIIM_AUDIO_TESTS":"0","OPENWIIM_PASSWORD":""}):
+            with TestClient(create_app(d+"/db.sqlite3"),base_url="http://localhost") as client:
+                self.assertFalse(client.get("/api/audio-tests/info").json()["enabled"])
+                self.assertEqual(client.post("/api/audio-tests/start",json={"ip":D["ip"],"confirm":True}).status_code,403)
+                self.assertEqual(client.post("/api/audio-tests/start",json={"ip":D["ip"],"seconds":999}).status_code,422)
+                self.assertEqual(client.get("/api/audio-tests/runs").json(),[])
+                self.assertEqual(client.get("/api/audio-tests/runs/nope").status_code,404)

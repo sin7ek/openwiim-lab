@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.6.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.7.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -311,15 +311,17 @@ python3 -m openwiim_lab.handshake_trace --independent-markers evidence/legacy-ma
 
 See [legacy master research](docs/LEGACY_MASTER_RESEARCH.md).
 
-## Diagnostics (0.6.0)
+## Diagnostics (0.6+)
 
 The **Diagnostics** page brings the experimental receiver, wire and sender
 measurements together without starting playback, altering groups or running
 privileged packet capture from the browser.
 
 - **Receiver syslog:** choose a registered player and fetch its current
-  `/data/sys.log` archive. The device identity is rechecked. This only reads
+  `/data/sys.log` archive. The device identity is rechecked. By default this reads
   the existing archive; a successful download does not prove that it is fresh.
+  Optional experimental refresh sends the fixed local `getsyslog` request,
+  but hardware support varies and acknowledgement alone does not establish freshness.
   Alternatively import a saved log. Analyze the most recent 100 complete or
   incomplete WMRM sessions, packet and renderer rates, dmix rates, ALSA underrun
   lines, cache-empty/resumed events, and the observed factor-of-ten rate mismatch.
@@ -336,7 +338,7 @@ privileged packet capture from the browser.
 ### Optional private decoder setup
 
 Plain timestamped logs, gzip logs and TAR/gzip-TAR archives with a regular
-`sys.log` member work without a mask. Some device logs use an observed repeating
+`sys.log` or `application.log` member work without a mask. Some device logs use an observed repeating
 10 KiB encoding, not a standardized public archive format. The lab accepts a
 locally configured mask only; no key, mask, binary or private log is bundled.
 
@@ -363,7 +365,7 @@ Never commit the mask or original logs. The `data/` directory and diagnostic
 files are gitignored.
 
 The archive download and decoder are limited to 16 MiB input, 64 MiB unpacked;
-only regular `sys.log` entries are read from archives, never extracted to disk.
+only regular `sys.log` or `application.log` entries are read from archives, never extracted to disk.
 The browser holds the original only until the next import or page reload.
 Downloading original or decoded text requires confirmation since it may contain
 private addresses, network data, media metadata or other sensitive material.
@@ -373,3 +375,87 @@ Use the existing password-protected LAN deployment or SSH tunnel.
 Live tcpdump remains an explicit shell operation; no sudo or capture service
 is exposed through the UI. A matching PCAP and receiver syslog are needed for
 objective interpretation of each run.
+
+## Audio tests (0.7.0)
+
+The **Audio tests** page runs the existing experimental Master V2 checkout as a
+child on the NUC. It is disabled by default; enable it only for your own test
+devices and authenticated LAN lab or localhost/SSH tunnel. Do not run the web
+app as root. The existing Master V2 CLI retains its named-idle-device preflight,
+maximum volume limit and firmware read-only checks.
+
+One-time prerequisites (Debian NUC):
+
+```bash
+cd ~/openwiim-lab
+git pull --ff-only
+cd ~/openwiim-master-v2
+git pull --ff-only origin experiment/master-v2
+
+sudo apt install wireshark-common
+sudo dpkg-reconfigure wireshark-common
+# Select Yes to allow non-superusers to capture packets.
+sudo usermod -aG wireshark "$USER"
+```
+
+Log out and reconnect before starting the lab so its process inherits the new
+group membership. Check `dumpcap -D`. The group grants local packet-capture
+rights; only grant it to a trusted local user. OpenWiiM itself uses a fixed
+per-run IP/port filter, non-promiscuous capture, classic PCAP format and a bounded
+duration/size. It never uses sudo from the web app. If capture is requested but
+cannot start, the test does not send audio.
+
+Use the same lab start command / env as before, with `OPENWIIM_AUDIO_TESTS=1`.
+For example, for an existing localhost/SSH-forwarded instance:
+
+```bash
+cd ~/openwiim-lab
+OPENWIIM_AUDIO_TESTS=1 .venv/bin/python -m openwiim_lab
+```
+
+Preserve your existing port, LAN password and group-control flags if used.
+The Master V2 checkout defaults to `~/openwiim-master-v2`; override with
+`OPENWIIM_MASTER_V2_DIR`. The verified original A31 rootfs defaults to
+`~/openwiim-lab/evidence/firmware/arylic-rootfs`; override only in local
+configuration with `OPENWIIM_A31_ROOTFS`.
+
+The previously saved `openwiim-syslog-decode-v2.py` already uses the same
+repeating 10240-byte mask. Its private `--mask-out` file can be copied directly
+to ignored `data/syslog-mask.bin` (mode 0600), or configured via
+`OPENWIIM_SYSLOG_MASK_FILE`. No recalibration or second key format is needed.
+Without the private mask, the lab still saves the original archive and
+analyzes the sender/capture evidence; import plain logs separately if needed.
+
+Select an idle registered receiver, codec, sample rate, bitrate, duration,
+pair, renderer, pacing, virtual queue, sink, queue probe and diagnostic level.
+The maximum volume is only a ceiling, not a requested level. Explicitly confirm
+the test. The browser polls local job status; leaving the page does not stop the
+run. Use **Stop active test** for cancellation. Normal app shutdown interrupts
+a running test and lets the CLI clean up. One runner job is allowed at a time,
+and unrelated device command operations are refused while it runs.
+
+Each job saves files in the private ignored `data/audio-tests/<run-id>/`
+folder (next to the actual database if configured differently), including the
+sender JSON/log, optional PCAP, capture log, downloaded receiver archive, decoded
+log if available, aggregate analysis and evidence ZIP. No automatic data
+deletion. Check disk use periodically; the capture limit is about 60 MB per
+run, and the ZIP duplicates the evidence on disk. A stopped/failed run can have
+only partial evidence. The UI shows the last 50 run records and fixed-name
+downloads; never share a raw bundle publicly without review.
+
+For receiver diagnostics, first fingerprint the existing archive before the
+test, then optionally request a new archive with the fixed local
+`getsyslog` command, and re-read it after playback. An unchanged archive or
+timestamps prior to the run are flagged. The current refresh command is
+experimental and needs hardware validation. Pro firmware may store
+`application.log` in the archive instead of `sys.log`; the analysis recognizes
+both, but the newer player may expose different diagnostic markers.
+A unique log session near the first captured media record with the same rate
+is associated when possible; missing/ambiguous evidence is marked unverified.
+This relies on the receiver/NUC clocks and does not prove actual output.
+
+The runner does not automatically ungroup devices, change volume, invoke device
+firmware updates or claim receiver audio or acoustic synchronization from sender
+success. Verify the player is standalone afterwards. All channel-pair tests
+remain single stereo-stream experiments until multireceiver routing and
+microphone measurements are validated.
