@@ -707,3 +707,37 @@ delivery, ring, per-receiver payload digests, captured wire and log
 evidence. A synthetic FLAC ring test verifies exact independently
 calculated output samples; neither receiver timing nor audible
 handoff smoothness is established offline.
+
+
+### V7.2 live stereo listening rotation — verified milestone (2026-12-29)
+
+Two owner-operated 120-second sessions using live local player PCM via an
+explicit PulseAudio monitor completed on four modern WiiM receivers.
+Both used 48 kHz stereo S16LE, wire marker 4800, the unity-front/mono-center
+listening matrix, zero channel gains/delays, -18 dB source trim, 2 s
+receiver-pair slots, 4 input blocks (4096 frames) and an 8192-frame
+virtual renderer queue. Each session transmitted 5,760,000 frames per
+receiver, with all four full wire payload hashes matching and 59
+sample-domain handoffs, no clipping, no ring backpressure, no sampled
+virtual unserved frames or sender stamp glitches. Sampled common candidate
+metadata timestamp deltas were zero for all six receiver comparisons.
+Available receiver log sessions around the runs reported 48 kHz format
+and no underrun, XRUN or sync-lost lines. A final cache-empty line occurred
+at normal session closure.
+
+The second successful session used 35% initial receiver volume; the
+owner explicitly confirmed continuous audible playback across the
+different speakers with no perceived gaps. Max accepted-sample residual
+was 4.504 ms, max host read completion gap 59.740 ms and worst observed
+record availability interval 69.563 ms. These are host/wire metrics,
+not an acoustic delay measurement. This is a subjective listening pass,
+not measured sample-aligned DAC output or lip-sync.
+
+The initial monitor-open error was fixed by setting the Lab system
+service's PULSE_SERVER to the same user's existing local PulseAudio
+Unix socket. No change to PCM, matrix or buffer sizes was necessary.
+Preserve the 4-block/8192-frame configuration as the live-radio baseline.
+Next: individual channel rotation, longer live soak, then separately
+sweep shorter input lead; calibrate acoustic offset and establish live
+multichannel/HW capture and mixed receiver transport independently.
+No private device identities, audio, packet captures or raw logs committed.
