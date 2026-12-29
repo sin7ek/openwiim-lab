@@ -176,13 +176,20 @@ V5 uses one 8 s fixture with continuous native sample numbering, not repeated jo
 ### V6 bounded live input and hybrid OpenSurround receivers
 
 - [x] Experimental V6 ring transport and Lab integration, retaining the V5
-  native clock and exact source/capture hashes; offline checks only.
+  native clock and exact source/capture hashes. Four-peer physical
+  diagnostic transport smoke test passed (120 s, full payload verification,
+  matching 48 kHz renderer sessions, no logged underruns/XRUN/sync loss).
+  Acoustic output timing remains unmeasured.
 - [ ] Physical four-peer validation using non-repeating paced FIFO and then
   real TV/PC multichannel input (source layout/clock verification first).
-- [ ] Hybrid OpenSurround receiver transport: retain existing
-  SendspinLite-OWS on Android; map the same master sample timeline into
-  Sendspin presentation timestamps and measure Android vs WiiM offsets,
-  late frames, drift, AudioTrack playback position, and acoustic impulses.
+- [ ] Hybrid OpenSurround receiver transport: prioritize the existing
+  native Rust low-latency transport/receiver research, not Sendspin as the
+  cinema path. Preserve the Android management/device-owner workflow;
+  Sendspin remains an optional music/reference transport. Map the common
+  presentation sample index into each transport's monotonic clock;
+  measure actual Android output position against WiiM timing, buffer health,
+  late frames, drift and acoustic impulses. Evaluate latency and jitter
+  tradeoffs with measured evidence; no claim of low latency from byte hashes.
 - [ ] Explicit receiver type, per-endpoint channel matrix and calibration
   (including mono center, dedicated LFE/sub and height); no dependence on
   a WiiM Home discovery identity for Android in the first stage.
