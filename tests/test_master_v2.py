@@ -44,6 +44,9 @@ class MasterV2Tests(unittest.TestCase):
             subprocess.run(["gcc","-Wall","-Wextra","-Werror","-fno-builtin","-Wl,-E","-O2",
                             "-I",str(v2.V2_SOURCE),f"-DMV2_MEDIA_PORT={port}",
                             "-DLAB_MASTER_IP_LE=16777343","-DLAB_RECEIVER_IP_LE=16777343",
+                            # Simulate the target libc header redirect: this symbol
+                            # deliberately has no implementation at link time.
+                            "-Dgetsockopt=mv2_unavailable_glibc_getsockopt64",
                             '-DMV2_LIBC="libc.so.6"',str(REPO/"tests/pcm_header_test.c"),
                             str(v2.V2_SOURCE/"pcm_header_shim.c"),"-ldl","-o",str(exe)],
                            check=True,timeout=30)

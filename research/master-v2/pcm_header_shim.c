@@ -41,6 +41,10 @@ static ssize_t (*real_send)(int,const void*,size_t,int);
 static ssize_t (*real_sendto)(int,const void*,size_t,int,const struct sockaddr*,socklen_t);
 static ssize_t (*real_writev)(int,const struct iovec*,int);
 static ssize_t (*real_sendmsg)(int,const struct msghdr*,int);
+/* Debian MIPS glibc headers may redirect getsockopt to __getsockopt64.
+ * The guest is uClibc, not glibc. Resolve the legacy socket ABI explicitly.
+ * SO_TYPE has an int result, not a time-dependent socket option. */
+static int (*real_getsockopt)(int,int,int,void*,socklen_t*);
 
 static void die(const char *msg) {
     if (real_write) real_write(2,msg,strlen(msg));
@@ -59,9 +63,10 @@ static void resolve_locked(void) {
     real_sendto = dlsym(libc,"sendto");
     real_writev = dlsym(libc,"writev");
     real_sendmsg = dlsym(libc,"sendmsg");
+    real_getsockopt = dlsym(libc,"getsockopt");
     if (!real_write || real_write == write || !real_send || real_send == send ||
         !real_sendto || real_sendto == sendto || !real_writev || real_writev == writev ||
-        !real_sendmsg || real_sendmsg == sendmsg)
+        !real_sendmsg || real_sendmsg == sendmsg || !real_getsockopt)
         die("MV2_HEADER_FAIL unresolved libc symbols\n");
     __atomic_store_n(&resolved,1,__ATOMIC_RELEASE);
 }
@@ -93,7 +98,8 @@ static int media(int fd) {
     if (getsockname(fd,(struct sockaddr*)&local,&len) || len != sizeof(local) ||
         local.sin_family != AF_INET || ntohs(local.sin_port) != MV2_MEDIA_PORT) return 0;
     int type = 0; len = sizeof(type);
-    if (getsockopt(fd,SOL_SOCKET,SO_TYPE,&type,&len) || type != SOCK_STREAM) return 0;
+    if (real_getsockopt(fd,SOL_SOCKET,SO_TYPE,&type,&len) ||
+        len != sizeof(type) || type != SOCK_STREAM) return 0;
     len = sizeof(peer);
     memset(&peer,0,sizeof(peer));
     if (getpeername(fd,(struct sockaddr*)&peer,&len) || len != sizeof(peer) ||

@@ -440,3 +440,14 @@ and record counts, not just a successful sender exit. Host loopback and
 owner-capture core tests passed; the MIPS/uClibc build and physical receiver
 response need hardware validation. If the experiment fails, check the exact
 sender log, capture and manual group teardown before another run.
+
+### MIPS cross compiler compatibility
+
+Debian cross development headers are required for the optional shim
+(`sudo apt install libc6-dev-mipsel-cross` on Debian 13). The target runtime
+is still the firmware's uClibc. Resolve `getsockopt` from that libc instead
+of allowing the cross glibc headers to produce a reference to
+`__getsockopt64`. Only the integer SO_TYPE option is used. The host loopback
+test deliberately redirects the header declaration to an unavailable symbol
+to catch future accidental direct calls. This is a build compatibility fix,
+not a new PCM format or verification of receiver output.
