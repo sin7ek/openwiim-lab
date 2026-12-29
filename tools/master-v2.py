@@ -33,6 +33,7 @@ V2_SOURCE = REPO / "research/master-v2"
 RATES = (44100, 48000)
 PCM_HEADER_RATES = (44100, 48000)
 PCM_HEADER_MAX_SECONDS = 120
+PCM_HEADER_VOLUME_CAP_OPTIONAL = True
 # Own synthetic identity, already embedded in cb6 node+36. No device ID substitution.
 MASTER_UUID = "A05300000000000000000001"
 QUEUE_CAPACITIES = (2048, 4096, 8192)
@@ -621,7 +622,7 @@ def main():
     test.add_argument("--queue-probe", action="store_true",
                       help="observe virtual queue demand and poll gaps (precise renderer only)")
     test.add_argument("--tone-dbfs", type=int, choices=(-26, -18, -12), default=-26)
-    test.add_argument("--max-volume", type=int, choices=range(1,101), metavar="1..100", default=60)
+    test.add_argument("--max-volume", type=int, choices=range(1,101), metavar="1..100", default=100)
     test.add_argument("--report", type=Path)
     test.add_argument("--run", action="store_true", help="explicitly permit this one private-device join")
     args = parser.parse_args()
@@ -642,9 +643,9 @@ def main():
     if args.join_mode == "modern" and args.api_scheme != "https":
         parser.error("--join-mode modern requires the local HTTPS API")
     if args.pcm_header == "divide10" and (args.codec != "pcm" or args.sample_rate not in PCM_HEADER_RATES
-            or args.seconds > PCM_HEADER_MAX_SECONDS or args.tone_dbfs != -26 or args.max_volume > 35
+            or args.seconds > PCM_HEADER_MAX_SECONDS or args.tone_dbfs != -26
             or args.renderer != "precise" or args.pacing != "absolute"):
-        parser.error("divide10 requires PCM 44100/48000, precise/absolute, at most 120 s, -26 dBFS and max volume <=35")
+        parser.error("divide10 requires PCM 44100/48000, precise/absolute, at most 120 s, -26 dBFS")
     if args.codec == "pcm" and args.bitrate is not None:
         parser.error("--bitrate is for MP3 only")
     if args.codec == "mp3" and args.bitrate is None:
@@ -658,7 +659,7 @@ def main():
     if args.report and args.report.exists():
         parser.error("Report already exists; choose a fresh filename")
     result = {"version": "2.0.0-experimental", "settings": {
-        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme","join_mode","pcm_header")
+        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme","join_mode","pcm_header","max_volume")
         }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
         "receiver_audio_verified": False, "receiver_sync_verified": False, "join_attempted": False}
     if not args.run:

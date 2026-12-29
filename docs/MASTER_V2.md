@@ -30,8 +30,8 @@ vendor firmware. It is not a WMRM 4.3 implementation.
   address: the native service has fixed listener ports.
 - Named, idle, standalone receiver preflight (status stop, or none with zero position and duration); no automatic volume API writes
   or firmware changes. The group advertises the receiver's current volume.
-  Conservative default test ceiling 60%; choose a comfortable low listening
-  level manually. Join is explicit; check group teardown in WiiM Home.
+  No artificial default volume ceiling (100% API maximum); choose a comfortable
+  low listening level manually. An explicit `--max-volume` remains optional. Join is explicit; check group teardown in WiiM Home.
 - Source firmware tree is mounted read-only and the existing exact SHA guard
   protects the temporary local encoder-reset overlay. The original guest
   library and existing master are never overwritten.
@@ -424,7 +424,9 @@ join mode and bounded local response. This does not change codec or timing.
 
 Opt-in only: `--codec pcm --pcm-header divide10 --sample-rate 44100
 --renderer precise --pacing absolute --queue-frames 8192 --queue-probe
---sink discard --seconds 120 --tone-dbfs -26 --max-volume 35`.
+--sink discard --seconds 120 --tone-dbfs -26`.
+The previous mandatory 35% marker test limit is removed; set an optional
+`--max-volume` if desired. Set a comfortable listening level before joining.
 Use `--sample-rate 48000` for the 4800 marker; select 12/30 seconds for an
 initial trial or up to 120 seconds for endurance testing.
 Use the already verified join API for the selected standalone receiver.

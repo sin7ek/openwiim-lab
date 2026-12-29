@@ -25,6 +25,18 @@ class MasterV2Tests(unittest.TestCase):
         with self.assertRaises(ValueError):v2.join_command("8.8.8.8","modern")
         with self.assertRaises(ValueError):v2.join_command("192.168.1.140","other")
 
+    def test_pcm_marker_no_mandatory_volume_cap(self):
+        for rate in (44100, 48000):
+            result = subprocess.run(["python3", str(REPO/"tools/master-v2.py"), "test",
+                                     "--codec", "pcm", "--pcm-header", "divide10",
+                                     "--sample-rate", str(rate), "--seconds", "1",
+                                     "--tone-dbfs", "-26", "--renderer", "precise",
+                                     "--pacing", "absolute", "--max-volume", "100"],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(json.loads(result.stdout)["prepare_pass"])
+            self.assertEqual(json.loads(result.stdout)["settings"]["max_volume"],100)
+
     def test_join_response_diagnostics_preserve_strict_ack(self):
         for response, accepted in (("OK", True), (" ok\n", True), ("unknown command", False),
                                    ('{"status":"OK"}', False), ("", False), ("x"*513, False)):
