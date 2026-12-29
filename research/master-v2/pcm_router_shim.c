@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <fcntl.h>
 #include "pcm_router_core.h"
 #include "mv3_config.h"
 
@@ -27,6 +28,10 @@ struct connection {
     struct mv3_state stream;
     unsigned char input[LIMIT], output[LIMIT];
     unsigned char *pair;
+#ifdef MV4_LIVE
+    int pair_fd, ready_fd;
+    size_t available;
+#endif
     volatile int busy;
     int selected_fd;
     unsigned short selected_port;
@@ -87,7 +92,15 @@ void mv2_header_init(void) {
     carrier=load("/pcm-bridge/carrier.pcm");
     for (unsigned i=0;i<MV3_COUNT;i++) {
         peers[i].selected_fd=-1;
+#ifdef MV4_LIVE
+        peers[i].pair=malloc(MV3_BYTES);
+        peers[i].pair_fd=open(mv3_config[i].path,O_RDONLY);
+        peers[i].ready_fd=open("/pcm-bridge/ready",O_RDONLY);
+        if(!peers[i].pair || peers[i].pair_fd<0 || peers[i].ready_fd<0)
+            die("MV3_FAIL live input open\n");
+#else
         peers[i].pair=load(mv3_config[i].path);
+#endif
     }
     real_write(1,"MV2_HEADER_INIT OK\n",19);
 }
@@ -151,16 +164,44 @@ static void transform_failure(struct connection *c,const struct mv3_state *s,int
         s->bad_byte,s->expected_byte);
     die(line);
 }
+/* The host publishes the common fully-written byte prefix via the size of
+ * a sparse readiness file. One reader per peer, under its socket lock.
+ * No growing-file mmap and no cross-ABI synchronization objects. */
+static size_t available(struct connection *c) {
+#ifdef MV4_LIVE
+    off_t ready=lseek(c->ready_fd,0,SEEK_END);
+    if(ready<0 || (size_t)ready<c->available || (size_t)ready>MV3_BYTES || ready%4096)
+        die("MV3_FAIL invalid live watermark\n");
+    while(c->available<(size_t)ready) {
+        ssize_t got=read(c->pair_fd,c->pair+c->available,(size_t)ready-c->available);
+        if(got<=0) die("MV3_FAIL live input read\n");
+        c->available+=(size_t)got;
+    }
+    return c->available;
+#else
+    (void)c;
+    return MV3_BYTES;
+#endif
+}
 static void preview(struct connection *c,const void *p,size_t n) {
     if(n>LIMIT) die("MV3_FAIL oversized write\n");
     struct mv3_state candidate=c->stream;
-    int rc=mv3_transform(&candidate,p,c->output,n,carrier,c->pair,MV3_BYTES,
+    size_t ready=available(c);
+    int rc=mv3_transform(&candidate,p,c->output,n,carrier,c->pair,ready,
                      mv3_config[c-peers].marker);
+#ifdef MV4_LIVE
+    if(rc==MV3_OUT_OF_RANGE && ready<MV3_BYTES)
+        die("MV3_FAIL live input underrun\n");
+#endif
     if(rc) transform_failure(c,&candidate,rc);
 }
 static void commit(struct connection *c,const void *p,ssize_t n) {
     if(n>0) {
-        int rc=mv3_transform(&c->stream,p,NULL,(size_t)n,carrier,c->pair,MV3_BYTES,
+        size_t ready=MV3_BYTES;
+#ifdef MV4_LIVE
+        ready=c->available;
+#endif
+        int rc=mv3_transform(&c->stream,p,NULL,(size_t)n,carrier,c->pair,ready,
                            mv3_config[c-peers].marker);
         if(rc) transform_failure(c,&c->stream,rc);
     }

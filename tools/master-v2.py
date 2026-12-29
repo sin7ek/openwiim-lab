@@ -315,9 +315,9 @@ def join_result(response):
             "join_response_chars": len(response)}
 
 
-def preflight(base, ip, name, player_command="getPlayerStatusEx"):
-    """Allow a stopped player or an explicitly empty 'none' state.
-    Never accept playing, paused, loading, unknown or grouped devices."""
+def preflight(base, ip, name, player_command="getPlayerStatusEx", allow_playing=True):
+    """Explicit confirmed playback may replace audio on a standalone device.
+    Keep the old idle policy available for reproducible reference runs."""
     status = json.loads(base.api(ip, "getStatusEx"))
     player = json.loads(base.api(ip, player_command))
     names = {name, base64.b64encode(name.encode()).decode()}
@@ -328,12 +328,19 @@ def preflight(base, ip, name, player_command="getPlayerStatusEx"):
     idle_none = state == "none" and all(
         str(player.get(k)) == "0" for k in ("curpos", "totlen")
     )
-    if group != "0" or not (state == "stop" or idle_none):
-        raise RuntimeError(f"Receiver must be standalone and idle (group={group}, status={state})")
+    if group != "0" or (not allow_playing and not (state == "stop" or idle_none)):
+        raise RuntimeError(f"Receiver must be standalone (group={group}, status={state})")
+    # group=0 may also describe an active leader; do not take over a known group.
+    try:
+        topology=json.loads(base.api(ip,"multiroom:getSlaveList"))
+    except (OSError,ValueError,RuntimeError):
+        topology={}
+    if isinstance(topology,dict) and (str(topology.get("slaves","0")) not in ("0","None") or topology.get("slave_list")):
+        raise RuntimeError(f"{ip} / {name} has active followers; ungroup first")
     volume = int(player["vol"])
     if not 0 <= volume <= 100 or str(player.get("mute")) != "0":
         raise RuntimeError("Receiver muted or invalid volume; set volume manually and unmute")
-    print(f"Preflight PASS: named receiver standalone, status={state}, volume={volume}%", flush=True)
+    print(f"Preflight PASS: {ip} / {name} standalone, status={state}, volume={volume}%", flush=True)
     return volume
 
 
@@ -605,7 +612,7 @@ def main():
     route.add_argument("--sample-rate", type=int, choices=RATES, default=48000)
     compare = subs.add_parser("compare", help="compare saved sender telemetry reports offline")
     compare.add_argument("reports", type=Path, nargs="+")
-    test = subs.add_parser("test", help="one named, owned, idle receiver; diagnostic tones only")
+    test = subs.add_parser("test", help="one named, owned, standalone receiver; diagnostic tones only")
     test.add_argument("--root", type=Path,
                       default=Path.home() / "openwiim-lab/evidence/firmware/arylic-rootfs")
     test.add_argument("--master")

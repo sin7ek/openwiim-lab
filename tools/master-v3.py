@@ -134,14 +134,14 @@ def acquire_group(t,master):
     return v2.join_result(answer)
 
 
-def run(cfg,work,result,root):
+def run(cfg,work,result,root,prepare_fn=prepare,before_release=None):
     with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as local:
         local.bind((cfg["master"],0))
     targets=cfg["targets"]
     volumes=[preflight(t) for t in targets]
     result["initial_volumes"]=volumes
     result["advertised_master_volume"]=min(volumes)
-    bridge=prepare(cfg,work,result)
+    bridge=prepare_fn(cfg,work,result)
     b=v2.baseline()
     args=SimpleNamespace(codec="pcm",sample_rate=RATE,bitrate=None,pacing="absolute",
           pcm_header="divide10",renderer="precise",sink="discard",queue_probe=True,
@@ -218,6 +218,7 @@ def run(cfg,work,result,root):
             if time.monotonic()>=deadline or proc.poll() is not None:
                 raise RuntimeError("Not every receiver reported a slave state; playback not released")
             time.sleep(.5)
+        if before_release is not None: before_release()
         (bridge/"start").touch()
         result["playback_released"]=True
         rc=proc.wait(timeout=cfg["seconds"]+50)
@@ -254,7 +255,7 @@ def main():
     if args.config.stat().st_size>32768: parser.error("Configuration too large")
     cfg=config(json.loads(args.config.read_text()))
     if args.report and args.report.exists(): parser.error("Report already exists")
-    result=dict(version="3.0.1-experimental",settings=cfg,expected_frames=RATE*cfg["seconds"],
+    result=dict(version="3.0.2-experimental",settings=cfg,expected_frames=RATE*cfg["seconds"],
         sender_pass=False,receiver_audio_verified=False,receiver_sync_verified=False,join_attempted=False)
     try:
         with tempfile.TemporaryDirectory(prefix="master-v3-") as directory:

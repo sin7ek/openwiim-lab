@@ -179,7 +179,7 @@ class MasterV2Tests(unittest.TestCase):
                               else {"status":"stop","vol":"20","mute":"0"})
         self.assertEqual(v2.preflight(SimpleNamespace(api=api),"192.168.1.50",
                                       "Legacy","getPlayerStatus"),20)
-        self.assertEqual(calls,["getStatusEx","getPlayerStatus"])
+        self.assertEqual(calls,["getStatusEx","getPlayerStatus","multiroom:getSlaveList"])
 
     def test_parse_and_compare(self):
         line = "MV2_INPUT final writes=100 frames=45124 first_frames=1024 elapsed_ns=1002000000 clock_errors=0"
@@ -219,7 +219,8 @@ class MasterV2Tests(unittest.TestCase):
             before = player[key]
             player[key] = value
             with self.assertRaises(RuntimeError):
-                v2.preflight(base,"192.168.1.50","TestReceiver")
+                v2.preflight(base,"192.168.1.50","TestReceiver",allow_playing=False)
+            if key!="mute":self.assertEqual(v2.preflight(base,"192.168.1.50","TestReceiver"),35)
             player[key] = before
         status["group"] = "1"
         with self.assertRaises(RuntimeError):

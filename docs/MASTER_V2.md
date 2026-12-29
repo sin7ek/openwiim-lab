@@ -521,3 +521,8 @@ The parser still rejects altered carrier bytes, unexpected record types,
 invalid sequence/sample positions or bounds; logs identify which check failed.
 The hardware run is still required. Common metadata timestamps matched
 across peers, but network timing is not acoustic synchronization.
+
+## V4 follow-up
+Playback state is observational during explicit local joins; group flag, named
+identity, volume and known existing followers are checked. Standalone playback
+can be replaced. See [Master V4](MASTER_V4.md) for bounded live/file input.
