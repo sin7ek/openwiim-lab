@@ -104,7 +104,7 @@ ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.a
 // V4 input and channel DSP form sends structured options, not shell commands.
 let multiRequest=null;
 ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
- if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,v5_available:true,v6_available:true,v7_available:true,latency_sweep_available:true,alsa_capture_available:true,pipewire_capture_available:true,matrix_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,v5_available:true,v6_available:true,v7_available:true,latency_sweep_available:true,rotation_available:true,pulse_monitor_available:true,alsa_capture_available:true,pipewire_capture_available:true,matrix_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
  if(path.endsWith("/audio-tests/runs"))return [savedRun];
  if(path.endsWith("/audio-tests/start-multi")){multiRequest=JSON.parse(options.body);return savedRun;}
  if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
@@ -150,6 +150,20 @@ vm.runInContext("audioSetup.latency_sweep_available=true;multiOptions()",ctx);
 ids.multiBackend.value="alsa";ids.multiBackend.onchange();ids.multiCaptureTarget.value="hw:0,0";
 ids.multiForm.onsubmit({preventDefault(){}});await flush();
 assert.equal(multiRequest.capture_target,"hw:0,0");assert.equal(multiRequest.input_name,undefined);
+ids.multiSource.value="media";ids.multiSource.onchange();
+ids.multiRotation.value="channels";ids.multiRotation.onchange();ids.multiRotationSeconds.value="1";
+ids.multiInputName.value="test.flac";ids.multiMatrixPreset.value="rotation";ids.multiMatrixPreset.onchange();
+ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(multiRequest.rotation_mode,"channels");assert.equal(multiRequest.rotation_seconds,1);
+assert.equal(multiRequest.input_name,"test.flac");assert.equal(multiRequest.matrix.front[0][0],1);
+assert.equal(multiRequest.matrix["center-sub"][1][2],1);
+ids.multiSource.value="live";ids.multiSource.onchange();
+ids.multiBackend.value="pulse-monitor";ids.multiBackend.onchange();ids.multiCaptureTarget.value="radio.monitor";
+ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(multiRequest.live_backend,"pulse-monitor");assert.equal(multiRequest.capture_target,"radio.monitor");
+assert.equal(multiRequest.rotation_mode,"channels");assert.equal(multiRequest.input_name,undefined);
+vm.runInContext("audioSetup.rotation_available=false;multiOptions()",ctx);
+assert.equal(ids.multiRotationLabel.hidden,true);assert.equal(ids.multiRotation.value,"off");assert.equal(ids.multiBackend.value,"fifo");
 vm.runInContext("audioRender("+JSON.stringify({...savedRun,files:["summary.zip"],settings:{engine:"v5",targets:[]}})+")",ctx);
 ids.audioSummary.click();await flush();assert(downloads.at(-1).startsWith("openwiim-summary-"));
 let refetchRequest=null;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.13.1"></script>
+<script defer src="/static/app.js?v=0.13.2"></script>
 </head>
 <body>
 <div class="shell">
@@ -186,18 +186,20 @@
       </div>
       <div class="toolbar">
         <label>Engine<select id="multiEngine"><option value="v4">V4 · input + DSP</option><option value="v5">V5 · long PCM soak</option><option value="v6">V6 · bounded live PCM</option><option value="v7">V7 · live latency pilot</option><option value="v3">V3 · reference</option></select></label>
-        <label>Input<select id="multiSource"><option value="test">Diagnostic tones</option><option value="raw">Local 8-channel raw PCM</option><option value="media">Local WAV / FLAC</option><option value="live">Live PCM FIFO</option></select></label>
+        <label>Input<select id="multiSource"><option value="test">Diagnostic tones</option><option value="raw">Local 8-channel raw PCM</option><option value="media">Local WAV / FLAC</option><option value="live">Live PCM / player capture</option></select></label>
         <label id="multiInputLabel" hidden>Filename / FIFO<input id="multiInputName" placeholder="live.pcm" maxlength="128"></label>
       </div>
       <div class="toolbar" id="multiV7" hidden>
         <label>Input prebuffer<select id="multiPrebuffer"><option value="1" disabled>1 block · 21 ms (experimental)</option><option value="2" disabled>2 blocks · 43 ms (experimental)</option><option value="4" disabled>4 blocks · 85 ms (experimental)</option><option value="8">8 blocks · 171 ms</option><option value="16">16 blocks · 341 ms</option><option value="32" selected>32 blocks · 683 ms (V6 reference)</option><option value="64">64 blocks · 1365 ms</option></select></label>
         <label id="multiNativeQueueLabel" hidden>Virtual renderer queue<select id="multiNativeQueue"><option value="2048">2048 frames · 43 ms</option><option value="4096">4096 frames · 85 ms</option><option value="8192" selected>8192 frames · 171 ms (reference)</option></select></label>
-        <label id="multiBackendLabel">Live source<select id="multiBackend"><option value="fifo">External FIFO</option><option value="fixture">Automatic paced diagnostic</option><option value="alsa">ALSA capture</option><option value="pipewire">PipeWire capture</option></select></label>
-        <label id="multiCaptureLabel" hidden>Capture target<input id="multiCaptureTarget" placeholder="hw:0,0 or PipeWire node ID/name" maxlength="128"></label>
+        <label id="multiRotationLabel" hidden>Listening rotation<select id="multiRotation"><option value="off" selected>Off · native 8-channel input</option><option value="pairs">Stereo between receivers</option><option value="channels">Mono between individual channels</option></select></label>
+        <label id="multiRotationSecondsLabel" hidden>Switch every<select id="multiRotationSeconds"><option value="1">1 s</option><option value="2" selected>2 s</option><option value="4">4 s</option><option value="8">8 s</option></select></label>
+        <label id="multiBackendLabel">Live source<select id="multiBackend"><option value="fifo">External FIFO</option><option value="fixture">Automatic paced diagnostic</option><option value="alsa">ALSA capture</option><option value="pipewire">PipeWire capture</option><option value="pulse-monitor" disabled>Local player / radio (Pulse monitor)</option></select></label>
+        <label id="multiCaptureLabel" hidden>Capture target<input id="multiCaptureTarget" placeholder="hw:0,0 / node ID / sink.monitor" maxlength="128"></label>
       </div>
       <p class="subtle" id="multiInputNote"></p>
       <details id="multiMatrixPanel" open hidden><summary>PCM output routing matrix</summary>
-      <div class="toolbar"><label>Routing preset<select id="multiMatrixPreset"><option value="theater" selected>Home theater · LFE to fronts, mono center</option><option value="reference">Reference · independent C / LFE</option><option value="custom">Custom matrix</option></select></label></div>
+      <div class="toolbar"><label>Routing preset<select id="multiMatrixPreset"><option value="theater" selected>Home theater · LFE to fronts, mono center</option><option value="reference">Reference · independent C / LFE</option><option value="rotation">Listening rotation · unity fronts, mono center</option><option value="custom">Custom matrix</option></select></label></div>
       <p class="subtle">Each row is one physical stereo output channel. 1 = unity, 0 = disconnected, −1 = inverted. Home theater mixes 0.5 FL/FR + 0.5 LFE per front output and duplicates C into both center outputs. No independent sub output or crossover is implied. Choose L-only or R-only in Custom for a single-channel center connection.</p>
       <div class="table-wrap"><table class="pcm-matrix"><thead><tr><th>Output</th><th>FL</th><th>FR</th><th>C</th><th>LFE</th><th>SL</th><th>SR</th><th>HL</th><th>HR</th><th>Peak bound</th></tr></thead><tbody>
 <tr><th>front L</th><td><input id="matrix-front-0-0" aria-label="front left from FL" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td><input id="matrix-front-0-1" aria-label="front left from FR" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td><input id="matrix-front-0-2" aria-label="front left from C" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td><input id="matrix-front-0-3" aria-label="front left from LFE" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td><input id="matrix-front-0-4" aria-label="front left from SL" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td><input id="matrix-front-0-5" aria-label="front left from SR" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td><input id="matrix-front-0-6" aria-label="front left from HL" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td><input id="matrix-front-0-7" aria-label="front left from HR" type="number" min="-1" max="1" step="any" value="0" style="width:4.4rem"></td><td id="matrixBound-front-0">—</td></tr>

@@ -377,8 +377,8 @@ function matrixPreset(name){
  const m=Object.fromEntries(multiPairs.map((p,n)=>[p,[0,1].map(side=>matrixChannels.map((c,i)=>Number(i===n*2+side)))]));
  if(name==="theater"){
   m.front=[[.5,0,0,.5,0,0,0,0],[0,.5,0,.5,0,0,0,0]];
-  m["center-sub"]=[[0,0,1,0,0,0,0,0],[0,0,1,0,0,0,0,0]];
  }
+ if(name==="theater"||name==="rotation")m["center-sub"]=[[0,0,1,0,0,0,0,0],[0,0,1,0,0,0,0,0]];
  return m;
 }
 function matrixInput(){
@@ -498,6 +498,12 @@ function audioRender(r){
     for(const [pair,counts] of Object.entries(input.output_clipped_samples||{}))
       rows.push([pair+" output clipping (L / R)",counts.join(" / ")]);
     if(input.error)rows.push(["Input error",input.error]);
+  }
+  const rotation=r.analysis?.sender?.rotation;
+  if(rotation){
+    rows.push(["Listening rotation",rotation.mode+" · "+rotation.slot_seconds+" s · "+(rotation.order||[]).join(" → ")]);
+    rows.push(["Stereo source / handoffs",rotation.source_frames+" frames · "+rotation.switches+" switches · "+rotation.source_gain_db+" dB"]);
+    rows.push(["Rotation evidence",rotation.transition+" Not measured acoustic sync."]);
   }
   const ring=r.analysis?.sender?.ring;
   if(ring){
@@ -632,8 +638,15 @@ function multiOptions(){
  }
  $("multiBackendLabel").hidden=!live;
  for(const o of $("multiBackend").options||[])o.disabled=(o.value==="alsa"&&!audioSetup?.alsa_capture_available)||(o.value==="pipewire"&&!audioSetup?.pipewire_capture_available);
- if(!["fifo","fixture","alsa","pipewire"].includes($("multiBackend").value))$("multiBackend").value="fifo";
+ if(!["fifo","fixture","alsa","pipewire","pulse-monitor"].includes($("multiBackend").value))$("multiBackend").value="fifo";
  if(( $("multiBackend").value==="alsa"&&!audioSetup?.alsa_capture_available)||( $("multiBackend").value==="pipewire"&&!audioSetup?.pipewire_capture_available))$("multiBackend").value="fifo";
+ const canRotate=v7&&audioSetup?.rotation_available&&($("multiSource").value==="media"||live);
+ $("multiRotationLabel").hidden=!canRotate;
+ if(!canRotate|| (live&&$("multiBackend").value==="fixture"))$("multiRotation").value="off";
+ const rotating=canRotate&&["pairs","channels"].includes($("multiRotation").value);
+ $("multiRotationSecondsLabel").hidden=!rotating;
+ for(const o of $("multiBackend").options||[])if(o.value==="pulse-monitor")o.disabled=!rotating||!audioSetup?.pulse_monitor_available;
+ if(live&&$("multiBackend").value==="pulse-monitor"&&(!rotating||!audioSetup?.pulse_monitor_available))$("multiBackend").value="fifo";
  const direct=live&&$("multiBackend").value!=="fifo";
  const capture=direct&&$("multiBackend").value!=="fixture";
  $("multiCaptureLabel").hidden=!capture;
@@ -641,11 +654,14 @@ function multiOptions(){
  $("multiInputLabel").hidden=!external||direct;
  $("multiPattern").disabled=external;
  $("multiInputName").required=!!external&&!direct;
- $("multiInputNote").textContent=direct?(capture?"Explicit eight-channel local capture target; verify FL FR C LFE SL SR HL HR order and level. The audio graph may convert formats. No automatic drift correction.":"Independent realtime diagnostic process, no terminal or FIFO needed. Compare input lead and delivery timing; change one buffer at a time. Neither input prebuffer nor virtual renderer queue measures acoustic latency."):external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):v5?"V5: repeated 8 s diagnostic, uninterrupted clock; zero delay, local large PCAPs, compact ZIP.":v7?"V7: bounded shared-clock run; selectable input prebuffer, no seamless reconnect.":v6?"V6: bounded ring, live/fixed file or test signal; compact ZIP and exact byte verification.":"Test tones; gain and delay are optional in V4.";
+ $("multiInputNote").textContent=rotating?(
+   ($("multiSource").value==="media"?"Local WAV/FLAC in "+audioSetup.input_directory+"; decoded to 48 kHz stereo. Choose a duration within the file.":direct?($("multiBackend").value==="pulse-monitor"?"Play radio/music in a local player and enter its explicit .monitor source (pactl list sources short).":"Explicit stereo local capture target."):"Stereo 48 kHz S16LE FIFO in "+audioSetup.input_directory+"; start writer before join.")+
+   " · −18 dB source trim, no LFE test, no fade or group changes during handoffs. Select the Listening rotation matrix; zero gains/delays for a baseline."):direct?(capture?"Explicit eight-channel local capture target; verify FL FR C LFE SL SR HL HR order and level. The audio graph may convert formats. No automatic drift correction.":"Independent realtime diagnostic process, no terminal or FIFO needed. Compare input lead and delivery timing; change one buffer at a time. Neither input prebuffer nor virtual renderer queue measures acoustic latency."):external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):v5?"V5: repeated 8 s diagnostic, uninterrupted clock; zero delay, local large PCAPs, compact ZIP.":v7?"V7: bounded shared-clock run; selectable input prebuffer, no seamless reconnect.":v6?"V6: bounded ring, live/fixed file or test signal; compact ZIP and exact byte verification.":"Test tones; gain and delay are optional in V4.";
 }
 $("multiEngine").onchange=multiOptions;
 $("multiSource").onchange=multiOptions;
 $("multiBackend").onchange=multiOptions;
+$("multiRotation").onchange=multiOptions;
 $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…",async()=>{
  if(!audioSetup?.multi_available||!audioSetup?.enabled)throw Error("Enable audio tests and update Master first.");
  const targets=multiPairs.map(pair=>({pair,ip:$("multi-"+pair).value,join_mode:$("multi-join-"+pair).value,header:$("multi-header-"+pair).value})).filter(t=>t.ip);
@@ -668,11 +684,17 @@ $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…
    req.prebuffer_blocks=Number($("multiPrebuffer").value||32);
    if(audioSetup.latency_sweep_available)req.native_queue_frames=Number($("multiNativeQueue").value||8192);
    req.live_backend=source==="live"?$("multiBackend").value:"fifo";
-   if(["alsa","pipewire"].includes(req.live_backend))req.capture_target=$("multiCaptureTarget").value.trim();
+   if(audioSetup.rotation_available&&["pairs","channels"].includes($("multiRotation").value)&&["live","media"].includes(source)){
+    req.rotation_mode=$("multiRotation").value;
+    req.rotation_seconds=Number($("multiRotationSeconds").value||2);
+    const slots=req.rotation_mode==="pairs"?targets.length:targets.reduce((n,t)=>n+(t.pair==="center-sub"?1:2),0);
+    if(slots<2||req.rotation_seconds>=req.seconds)throw Error("Choose at least two slots and an interval shorter than the run.");
+   }
+   if(["alsa","pipewire","pulse-monitor"].includes(req.live_backend))req.capture_target=$("multiCaptureTarget").value.trim();
   }
   if(source!=="test"&&(!req.live_backend||req.live_backend==="fifo"))req.input_name=$("multiInputName").value.trim();
  }
- if(!confirm("Start "+engine.toUpperCase()+" shared-clock PCM on "+targets.length+" standalone owned receiver(s)? Current playback can be replaced. Check volume first; external input may be full scale."))return;
+ if(!confirm("Start "+engine.toUpperCase()+" shared-clock PCM on "+targets.length+" standalone owned receiver(s)? Current playback can be replaced. Check volume first; "+(req.rotation_mode?"rotation source is attenuated by 18 dB before DSP.":"external input may be full scale.")))return;
  const r=await api("audio-tests/start-multi",req);
  await audioLoad(r.id);
 })};

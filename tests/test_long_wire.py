@@ -101,6 +101,25 @@ class LongTests(unittest.TestCase):
             script.write_text("LATENCY_SWEEP_AVAILABLE=True")
             self.assertTrue(r.info()["latency_sweep_available"])
 
+    def test_v72_listening_rotation(self):
+        targets=[{"ip":"192.168.1.130","pair":"front"},{"ip":"192.168.1.131","pair":"center-sub"}]
+        good=dict(engine="v7",source="media",input_name="test.flac",rotation_mode="pairs",rotation_seconds=2)
+        self.assertEqual(audio_tests.MultiSettings(targets=targets,**good).rotation_mode,"pairs")
+        for opts in (dict(good,engine="v6"),dict(good,rotation_seconds=True),dict(good,rotation_seconds=3),
+                     dict(good,source="raw"),dict(good,source="live",live_backend="fixture"),
+                     dict(good,source="live",live_backend="pulse-monitor",input_name=None,capture_target="mic")):
+            with self.assertRaises(ValueError):audio_tests.MultiSettings(targets=targets,**opts)
+        with self.assertRaises(ValueError):audio_tests.MultiSettings(targets=targets[:1],**good)
+        s=audio_tests.MultiSettings(targets=targets,engine="v7",source="live",rotation_mode="channels",
+                                  live_backend="pulse-monitor",capture_target="radio.monitor")
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);(p/"tools").mkdir()
+            self.assertIsNone(audio_tests.local_input(p,s))
+            r=audio_tests.Runner(p/"runs",p/"mask",master_dir=p)
+            self.assertFalse(r.rotation_available())
+            (p/"tools/master-v7.py").write_text("ROTATION_AVAILABLE=True")
+            self.assertTrue(r.info()["rotation_available"])
+
     def test_v5_settings_and_bundle(self):
         target={"ip":"192.168.1.130","pair":"front"}
         self.assertEqual(audio_tests.MultiSettings(targets=[target],engine="v5",seconds=3600).seconds,3600)

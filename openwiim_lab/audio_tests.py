@@ -94,10 +94,12 @@ class MultiSettings(BaseModel):
     matrix: dict | None = None
     prebuffer_blocks: Literal[1,2,4,8,16,32,64]=32
     native_queue_frames: Literal[2048,4096,8192]=8192
-    live_backend: Literal["fifo","fixture","alsa","pipewire"]="fifo"
+    live_backend: Literal["fifo","fixture","alsa","pipewire","pulse-monitor"]="fifo"
+    rotation_mode: Literal["off","pairs","channels"]="off"
+    rotation_seconds: Literal[1,2,4,8]=2
     capture_target: str|None=None
 
-    @field_validator("prebuffer_blocks","native_queue_frames",mode="before")
+    @field_validator("prebuffer_blocks","native_queue_frames","rotation_seconds",mode="before")
     @classmethod
     def strict_buffer_int(cls,value):
         if type(value) is not int:raise ValueError("Buffer setting must be an integer.")
@@ -121,10 +123,18 @@ class MultiSettings(BaseModel):
             raise ValueError("External input, DSP and custom routing require Master V4.")
         if self.engine!="v7" and (self.live_backend!="fifo" or self.capture_target is not None or self.prebuffer_blocks!=32 or self.native_queue_frames!=8192):
             raise ValueError("Live capture backend and adjustable buffers require V7.")
+        if self.rotation_mode!="off":
+            if self.engine!="v7" or self.source not in ("media","live") or self.live_backend=="fixture":
+                raise ValueError("Listening rotation requires V7 local media or stereo live PCM.")
+            slots=len(self.targets) if self.rotation_mode=="pairs" else sum(1 if t.pair=="center-sub" else 2 for t in self.targets)
+            if slots<2 or self.rotation_seconds>=self.seconds:
+                raise ValueError("Choose at least two rotation slots and an interval shorter than the run.")
+        if self.live_backend=="pulse-monitor" and (self.rotation_mode=="off" or not (self.capture_target or "").endswith(".monitor")):
+            raise ValueError("Choose listening rotation and an explicit local .monitor source.")
         if self.live_backend!="fifo":
             if self.source!="live" or self.input_name is not None:
                 raise ValueError("Direct capture requires live source without filename.")
-            if self.live_backend in ("alsa","pipewire"):
+            if self.live_backend in ("alsa","pipewire","pulse-monitor"):
                 if not self.capture_target or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:,+-]{0,127}",self.capture_target):
                     raise ValueError("Explicit local capture target required.")
             elif self.capture_target is not None:
@@ -493,6 +503,12 @@ class Runner:
                 return b"LATENCY_SWEEP_AVAILABLE=True" in f.read(262144)
         except OSError:return False
 
+    def rotation_available(self):
+        try:
+            with (self.master_dir/"tools/master-v7.py").open("rb") as f:
+                return b"ROTATION_AVAILABLE=True" in f.read(262144)
+        except OSError:return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "multi_available":(self.master_dir/"tools/master-v3.py").is_file() and (self.master_dir/"research/master-v2/pcm_router_shim.c").is_file(),
@@ -502,6 +518,8 @@ class Runner:
                 "v6_available":(self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
                 "v7_available":(self.master_dir/"tools/master-v7.py").is_file() and (self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
                 "latency_sweep_available":self.latency_sweep_available(),
+                "rotation_available":self.rotation_available(),
+                "pulse_monitor_available":bool(shutil.which("parec")),
                 "alsa_capture_available":bool(shutil.which("arecord")),
                 "pipewire_capture_available":bool(shutil.which("pw-cat")),
                 "input_directory":str(self.input_dir),
@@ -584,7 +602,9 @@ class Runner:
         if s.engine=="v7" and not self.info()["v7_available"]: raise ValueError("Update Master for V7.")
         if s.engine=="v7" and (s.prebuffer_blocks<8 or s.native_queue_frames!=8192) and not self.latency_sweep_available():
             raise ValueError("Update Master for V7.1 latency sweep.")
-        if s.live_backend in ("alsa","pipewire") and not shutil.which("arecord" if s.live_backend=="alsa" else "pw-cat"):
+        if s.rotation_mode!="off" and not self.rotation_available():
+            raise ValueError("Update Master for V7.2 listening rotation.")
+        if s.live_backend in ("alsa","pipewire","pulse-monitor") and not shutil.which({"alsa":"arecord","pipewire":"pw-cat","pulse-monitor":"parec"}[s.live_backend]):
             raise ValueError("Install the selected local capture tool first.")
         if s.matrix is not None and not self.matrix_available():raise ValueError("Update Master for channel matrix support.")
         input_path=local_input(self.input_dir,s)
@@ -632,6 +652,8 @@ class Runner:
                 config.update(live_backend=s.live_backend,capture_target=s.capture_target,prebuffer_blocks=s.prebuffer_blocks)
                 # Preserve compatibility with V7.0 (implicit 8192).
                 if self.latency_sweep_available():config["native_queue_frames"]=s.native_queue_frames
+                if s.rotation_mode!="off":
+                    config.update(rotation_mode=s.rotation_mode,rotation_seconds=s.rotation_seconds)
             if s.matrix is not None:config["matrix"]=s.matrix
             write_json(d/"config.json",config)
             if s.receiver_log:

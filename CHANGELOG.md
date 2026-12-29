@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.2 — Listening rotation (experimental)
+
+- V7.2 routes continuous local WAV/FLAC or live stereo PCM between selected pairs or individual channels at sample-exact 1/2/4/8 s intervals. All peers stay joined and receive continuous PCM (silence when inactive); no repeat/restart at handoff.
+- Local player/radio capture through an explicit PulseAudio/PipeWire-Pulse monitor (parec), or ALSA/PipeWire/FIFO; no network media fetch by the Lab. File rotation resamples/downmixes to stereo 48 kHz. Source trim is −18 dB before configurable gain/delay/matrix.
+- New unity-front/mono-center listening preset and rotation telemetry in the compact evidence. LFE is not independently exercised. Existing native eight-channel modes unchanged.
+- Synthetic FLAC decode and real ring verification passed offline. Receiver listening, acoustic sync and live monitor on the NUC still need validation.
+
 ## 0.13.1 — Independent latency sweep (experimental)
 
 - V7.1 adds 1/2/4 input blocks and a separate 2048/4096/8192-frame virtual renderer queue. Requires the updated Master checkout; old V7.0 remains usable with its original limits and default queue.

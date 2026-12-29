@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.1** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.2** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -699,3 +699,62 @@ channel, eight independent encoder/decoder pairs, local execution times,
 codec-reported algorithmic delay and decode/channel-isolation checks.
 It does not measure network/DAC latency or establish codec negotiation;
 the native Rust receiver implementation remains separate.
+
+
+## Continuous listening rotation (V7.2 / Lab 0.13.2)
+
+Update both Lab and Master in System & updates. Select V7 and all desired
+standalone receiver pairs, PCM header 4800 (48 kHz for the verified modern
+WiiM targets), 120 s, 4 input blocks and 8192 native queue frames as a
+starting point for this setup. Select **Listening rotation · unity fronts,
+mono center** in the matrix; zero per-channel gain/delay for the first
+baseline. Choose a comfortable playback level.
+
+- Local WAV/FLAC: place your own file in the local audio-inputs directory
+  displayed in the UI, select Local WAV / FLAC, enter its basename and
+  choose a test duration no longer than the file.
+- Live stereo: select Live PCM / player capture. Choose rotation, then
+  External FIFO, explicitly targeted ALSA/PipeWire, or Local player / radio
+  (Pulse monitor). All live inputs for rotation must supply stereo 48 kHz
+  signed 16-bit little-endian PCM (capture tools request this format).
+- Choose Stereo between receivers (FL/FR → C mono → SL/SR → HL/HR) or
+  Mono between individual channels (FL → FR → C → SL → SR → HL → HR).
+  Only selected receivers participate. The slot lasts 1/2/4/8 seconds;
+  the selected source's sample position continues across each handoff.
+  Mono is the average of L/R. There is no separate LFE test, crossover
+  change, seek, loop at EOF, fade, or network group change during handoff.
+- File decoding may resample and downmix known multichannel layouts.
+  Rotation applies a fixed −18 dB source trim before user DSP. Nonzero
+  channel delay, custom routing and unequal receiver levels can change
+  perceived overlap/gaps. All previous eight-channel input modes remain
+  available with rotation Off.
+
+For local internet-radio/player monitoring, first check on the NUC
+as the same account that runs the Lab:
+```bash
+pactl info
+pactl list sources short
+```
+If a PulseAudio-compatible server is running (including PipeWire-Pulse)
+and `parec` is installed, an explicitly chosen `.monitor` source can be
+used in the Lab. For isolation, optionally create a virtual playback sink:
+```bash
+pactl load-module module-null-sink sink_name=openwiim_radio rate=48000 channels=2
+pactl list sinks short
+pactl list sources short
+```
+Choose this sink in your local player's audio output settings, or move only
+that application's sink input using `pactl list sink-inputs short` and
+`pactl move-sink-input INDEX openwiim_radio`. Then use
+`openwiim_radio.monitor` as Capture target in the Lab. This requires an
+existing accessible sound server and a player on the NUC. The Lab neither
+opens station URLs nor starts/stops the player's internet stream. After
+the test, return the player to its prior output and unload the virtual sink
+using the module ID printed by load-module, if you created it.
+
+A user-controlled local stereo FIFO producer can instead write S16LE
+to a named pipe in audio-inputs (start the writer before the join barrier).
+Source EOF/stall or peer failure remains fail-closed. Local captures can
+contain the audible source; only share the compact summary ZIP (no raw
+capture payloads). The summary verifies emitted payload bytes, frame count
+and source rotation order. It does not measure acoustic synchrony.
