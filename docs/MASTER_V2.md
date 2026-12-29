@@ -737,11 +737,32 @@ The initial monitor-open error was fixed by setting the Lab system
 service's PULSE_SERVER to the same user's existing local PulseAudio
 Unix socket. No change to PCM, matrix or buffer sizes was necessary.
 Preserve the 4-block/8192-frame configuration as the live-radio baseline.
-Next: individual channel rotation, longer live soak, then separately
-sweep shorter input lead; calibrate acoustic offset and establish live
-multichannel/HW capture and mixed receiver transport independently.
+The next individual-channel result is recorded below. Longer live soak,
+shorter input lead, acoustic calibration and mixed receiver transport remain
+open.
 No private device identities, audio, packet captures or raw logs committed.
 
 ## V7.3: overnight sweep support
 
 V7.3 retains the V7.2 stereo rotation and adds a distinct pulse-multichannel backend: explicit monitor, eight channels, exact FL,FR,C,LFE,SL,SR,aux0,aux1 channel map and no remix. pactl validates the source layout before any join. The paced diagnostic fixture can also generate simultaneous channel tones. An optional max_volume config checks the receiver volume before joining; the Lab can additionally watch volume during the session. No new transport, native Dolby role, or acoustic synchronization claims. The six-run scheduler is on main (openwiim_lab.night_soak); each phase remains bounded to 3600 seconds.
+
+### V7.2 individual channels — follow-up evidence (2026-12-29)
+
+A later owner summary verified a 120-second, 48 kHz four-receiver session
+at the same 4-block/8192-frame reference with one-second individual-channel
+handoffs. All 5,760,000 frames per receiver matched exact wire payload
+hashes (23,040,000 PCM bytes each), 119 handoffs, zero clipping, ring
+backpressure, virtual unserved frames or sender stamp glitches. Six
+sampled common candidate timestamp comparisons were 0 ms. Center was
+left-only. Sender max accepted-sample residual 6.272 ms, max host read
+completion gap 59.966 ms, worst record-availability interval 337.118 ms
+on the surround pair. Matching-time log sessions reported no
+underrun/XRUN/sync-lost lines; final cache-empty at closure. The outlier
+does not by itself establish an audible gap. Earlier pair rotation was
+subjectively confirmed gapless, but individual-channel acoustics were
+not independently measured.
+
+The V7.3 implementation is tested offline (46 Master tests passed), not
+on the physical multi-source Pulse graph or overnight run. See the
+[consolidated findings](https://github.com/sin7ek/openwiim-lab/blob/main/docs/PCM_RESEARCH_RESULTS.md)
+and [night soak instructions](https://github.com/sin7ek/openwiim-lab/blob/main/NIGHT_SOAK.md).
