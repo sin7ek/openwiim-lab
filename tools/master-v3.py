@@ -145,7 +145,7 @@ def run(cfg,work,result,root,prepare_fn=prepare,before_release=None):
     b=v2.baseline()
     args=SimpleNamespace(codec="pcm",sample_rate=RATE,bitrate=None,pacing="absolute",
           pcm_header="divide10",renderer="precise",sink="discard",queue_probe=True,
-          queue_frames=8192,seconds=cfg["seconds"],tone_dbfs=-26,pair="front",master=cfg["master"])
+          queue_frames=cfg["queue_frames"],seconds=cfg["seconds"],tone_dbfs=-26,pair="front",master=cfg["master"])
     if "periodic_bytes" in result:args.periodic_bytes=result["periodic_bytes"]
     tools,exe=v2.build(b,args,work,root,min(volumes),router=True)
     proc=None; thread=None; ready=threading.Event()

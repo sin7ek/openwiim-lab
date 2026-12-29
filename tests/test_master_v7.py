@@ -18,9 +18,13 @@ def cfg(**kw):
 
 class V7Tests(unittest.TestCase):
     def test_validation_commands(self):
-        for b in (8,16,32,64):
+        for b in (1,2,4,8,16,32,64):
             self.assertEqual(cfg(prebuffer_blocks=b)["prebuffer_blocks"],b)
-        for opts in (dict(prebuffer_blocks=4),dict(prebuffer_blocks=True),
+        for q in (2048,4096,8192):
+            self.assertEqual(cfg(native_queue_frames=q)["queue_frames"],q)
+        self.assertEqual(cfg()["queue_frames"],8192)
+        for opts in (dict(prebuffer_blocks=3),dict(prebuffer_blocks=True),dict(prebuffer_blocks=1.0),
+                     dict(native_queue_frames=1024),dict(native_queue_frames=4096.0),dict(native_queue_frames=True),
                      dict(source="live",live_backend="alsa"),dict(source="live",live_backend="pipewire",capture_target="--help"),
                      dict(source="test",live_backend="fixture"),dict(source="live",capture_target="hw:0,0"),
                      dict(source="live",live_backend="alsa",capture_target="a;echo x")):
@@ -32,6 +36,17 @@ class V7Tests(unittest.TestCase):
         self.assertEqual(v.capture_command(p)[-1],"-")
         self.assertIn("FL,FR,FC,LFE,SL,SR,TFL,TFR",v.capture_command(p))
         with self.assertRaises(ValueError):v.Source(a,"/tmp/local.pcm")
+
+    def test_native_builder_receives_queue(self):
+        # Stop just before native execution; confirm actual build args, not merely report metadata.
+        for q in (2048,4096,8192):
+            c=cfg(native_queue_frames=q)
+            with (patch.object(v.v3.socket,"socket"),patch.object(v.v3,"preflight",return_value=10),
+                  patch.object(v.v2,"baseline"),patch.object(v.v2,"build",side_effect=RuntimeError("stop after args")) as build):
+                with self.assertRaisesRegex(RuntimeError,"stop after args"):
+                    v.v3.run(c,Path("/unused"),{},Path("/unused"),prepare_fn=lambda *a:Path("/unused"))
+                self.assertEqual(build.call_args.args[1].queue_frames,q)
+                self.assertTrue(build.call_args.args[1].queue_probe)
 
     def test_delivery_clock(self):
         d=v.Delivery()
@@ -59,10 +74,10 @@ class V7Tests(unittest.TestCase):
         # Neither the firmware nor speakers are executed.
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);result={}
-            c=cfg(source="live",live_backend="fixture",prebuffer_blocks=8)
+            c=cfg(source="live",live_backend="fixture",prebuffer_blocks=1,native_queue_frames=4096)
             s=v.Source(c,None);bridge=s.prepare(c,root,result)
             s.before_release()
-            self.assertGreaterEqual(result["prebuffer_frames"],8*v.BLOCK)
+            self.assertGreaterEqual(result["prebuffer_frames"],v.BLOCK)
             got={p:hashlib.sha256() for p in s.hashes}
             positions={p:0 for p in got}
             deadline=time.monotonic()+15
@@ -84,6 +99,8 @@ class V7Tests(unittest.TestCase):
             finally:s.finalize()
             self.assertTrue(result["input"]["complete"],s.error)
             self.assertEqual(result["live_delivery"]["capture_exit_code"],0)
+            self.assertEqual(result["live_delivery"]["target_prebuffer_frames"],v.BLOCK)
+            self.assertEqual(result["live_delivery"]["native_queue_frames"],4096)
             self.assertEqual(result["live_delivery"]["blocks"],s.total//v.BLOCK)
             self.assertEqual(result["ring"]["committed_bytes_per_peer"],[s.total*4]*2)
             for route in result["routes"]:self.assertEqual(got[route["pair"]].hexdigest(),route["expected_sha256"])

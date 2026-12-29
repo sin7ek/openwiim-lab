@@ -649,3 +649,34 @@ normal multichannel JSON and run `python3 tools/master-v7.py plan --config confi
 For external FIFO use `live_backend: fifo` and `--input /path/to/fifo`.
 For hardware input select `alsa` or `pipewire` and set `capture_target`;
 the child only starts after verified group setup and shuts down with the run.
+
+
+### V7.1 — independent buffer sweep
+
+Owner-provided 120 s diagnostic runs with four modern WiiM receivers at
+48 kHz all passed complete per-peer PCM hashes at 32, 16 and 8 input
+blocks. Each used the same 8192-frame native virtual renderer queue.
+The 8-block run accepted 5,760,000 frames per pair, had zero sampled
+virtual unserved frames, zero sender stamp glitches and matching-time
+receiver logs without underrun/XRUN/sync-lost lines. Sampled common
+candidate timestamp deltas were zero; acoustic output remains unmeasured.
+
+V7.1 adds 4, 2 and 1 input blocks (85.3, 42.7 and 21.3 ms nominal);
+the 1024-frame block size, native 48 kHz PCM protocol and ring capacity
+remain unchanged. The separate `native_queue_frames` config setting
+selects 8192 (default), 4096 or 2048 frames. This controls the local
+virtual renderer, **not** a receiver's physical buffer. The original
+defaults remain unchanged for older engines and V7 configurations.
+In Lab 0.13.1 update Master as well; the extra choices appear only
+with the latency-sweep capability.
+
+Change one setting at a time: test 4 blocks with 8192 queue for 120 s,
+then 2 and 1 if successful. Confirm the full wire hashes, no queue
+starvation, no sender clock glitches, and matching receiver logs;
+a sender PASS alone is insufficient. Re-run the shortest passing
+setting at 600 or 3600 s before reducing the virtual queue, starting
+at 4096 while keeping input lead fixed. Set the previous passing
+buffers again after a failure. No new automatic adaptation, ASRC,
+receiver buffer control, loss concealment or reconnect is implemented.
+The two capacities cannot be added to infer end-to-end delay.
+Smaller buffers are experimental even if offline tests pass.

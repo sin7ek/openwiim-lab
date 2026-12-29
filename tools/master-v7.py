@@ -19,8 +19,10 @@ spec=importlib.util.spec_from_file_location("mv6",Path(__file__).with_name("mast
 v6=importlib.util.module_from_spec(spec);spec.loader.exec_module(v6)
 v3,v2,v4=v6.v3,v6.v2,v6.v4
 RATE,BLOCK=v6.RATE,v6.BLOCK
-VERSION="7.0.0-experimental"
-PREBUFFERS=(8,16,32,64)
+VERSION="7.1.0-experimental"
+# Capability marker for the Lab UI (both settings must reach the native build).
+LATENCY_SWEEP_AVAILABLE=True
+PREBUFFERS=(1,2,4,8,16,32,64)
 BACKENDS=("fifo","fixture","alsa","pipewire")
 TARGET=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:,+-]{0,127}\Z")
 
@@ -30,8 +32,11 @@ def settings(raw):
     backend=raw.pop("live_backend","fifo")
     target=raw.pop("capture_target",None)
     blocks=raw.pop("prebuffer_blocks",32)
+    queue=raw.pop("native_queue_frames",8192)
     if type(blocks) is not int or blocks not in PREBUFFERS:
-        raise ValueError("Choose 8, 16, 32 or 64 input prebuffer blocks")
+        raise ValueError("Choose 1, 2, 4, 8, 16, 32 or 64 input prebuffer blocks")
+    if type(queue) is not int or queue not in v2.QUEUE_CAPACITIES:
+        raise ValueError("Choose 2048, 4096 or 8192 virtual queue frames")
     if backend not in BACKENDS:
         raise ValueError("Invalid live backend")
     cfg=v6.settings(raw)
@@ -42,7 +47,7 @@ def settings(raw):
             raise ValueError("Explicit local ALSA PCM or PipeWire target required")
     elif target is not None:
         raise ValueError("This backend does not take a target")
-    return dict(cfg,live_backend=backend,capture_target=target,prebuffer_blocks=blocks)
+    return dict(cfg,live_backend=backend,capture_target=target,prebuffer_blocks=blocks,queue_frames=queue)
 
 
 def capture_command(cfg):
@@ -169,7 +174,7 @@ class Source(v6.Source):
             target_prebuffer_frames=self.cfg["prebuffer_blocks"]*BLOCK,
             observed_prebuffer_frames=self.result.get("prebuffer_frames"),
             prebuffer_wait_ms=self.result.get("prebuffer_wait_ms"),capture_exit_code=self.capture_status,
-            wire_codec="pcm_s16le",clock_correction="off",native_queue_frames=8192)
+            wire_codec="pcm_s16le",clock_correction="off",native_queue_frames=self.cfg["queue_frames"])
 
 
 def fixture(seconds):
