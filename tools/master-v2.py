@@ -347,7 +347,7 @@ def library_for_codec(base, elf, codec):
     raise ValueError("Unsupported codec")
 
 
-def build(base, args, work, root, volume):
+def build(base, args, work, root, volume, router=False):
     tools = {name: shutil.which(name) for name in
              ("mipsel-linux-gnu-gcc", "qemu-mipsel", "bwrap", "timeout", "cat")}
     missing = [k for k, v in tools.items() if not v]
@@ -359,14 +359,25 @@ def build(base, args, work, root, volume):
     (overlay / "libwmrm.so").write_bytes(library_for_codec(base, elf, args.codec))
     asm = work / "test.S"
     asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing, args.codec, args.pcm_header))
+    if router:
+        asm.write_text(base.replace_once(asm.read_text(), "slave_ready:\n", """slave_ready:
+    lw $25,%call16(mv3_wait_ready)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)
+"""))
     renderer = work / "renderer.c"
     renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing, args.sink, args.queue_probe, args.queue_frames))
-    make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs, args.pair)
+    if not router:
+        make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs, args.pair)
     guestlib = root / "system/workdir/lib"
     syslib = root / "lib"
     exe = work / "probe"
     header_args = []
-    if args.pcm_header == "divide10":
+    if router:
+        header_args = ["-Wl,-E","-fno-builtin",f"-DMV2_PCM_RATE={args.sample_rate}",
+                       "-I",str(work),str(V2_SOURCE / "pcm_router_shim.c")]
+    elif args.pcm_header == "divide10":
         header_args = ["-Wl,-E", "-fno-builtin", f"-DMV2_PCM_RATE={args.sample_rate}",
                        f"-DLAB_RECEIVER_IP_LE={int.from_bytes(ipaddress.IPv4Address(args.receiver).packed,'little')}",
                        str(V2_SOURCE / "pcm_header_shim.c")]

@@ -458,3 +458,50 @@ of allowing the cross glibc headers to produce a reference to
 test deliberately redirects the header declaration to an unavailable symbol
 to catch future accidental direct calls. This is a build compatibility fix,
 not a new PCM format or verification of receiver output.
+
+## Master V3 — one shared PCM timeline, multiple receivers (experimental)
+
+The existing V2 branch now also includes `tools/master-v3.py` and a separate
+multi-peer interposer. V2 stereo tests remain unchanged. V3 uses a single
+native A31 WMRM 4.2 instance and its clock server. One eight-channel,
+48 kHz S16LE diagnostic source is split into FL/FR, C/LFE, SL/SR and HL/HR.
+The media socket shim validates native record framing, sequence, sample
+position and carrier PCM before replacing only the payload for the chosen
+peer (and optionally the 4800 marker). Each peer has an independent parser,
+socket and lock. Playback is gated on all named receivers acknowledging
+the join and reporting slave state. Exact sequence and record counts are
+required for sender success. No original firmware bytes are modified.
+The source is synthesized diagnostic tones, not music.
+
+In the updated app, use **Audio tests → Master V3 · 5.1.2 channel routing**.
+Start with two idle receivers, 16 s, sequential channel identification;
+select modern or legacy join and native or divide10 header per receiver.
+Role 13 here is logical height routing (HL/HR), not a new native WiiM role
+command. The center-sub pair sends C on left and LFE on right; connect the
+physical outputs appropriately. Up to four different peers may be selected,
+including one pair alone. The sequential pattern is FL, FR, C, LFE, SL, SR,
+HL, HR, one second per channel, then repeats. Unassigned pairs are silent
+on the selected speakers. Duration 8–120 s in exact 8-second multiples;
+48 kHz, -26 dBFS, 8192-frame virtual queue and absolute pacing.
+
+For CLI-only testing, supply a local JSON file:
+```json
+{"master":"192.168.1.140","seconds":16,"pattern":"sequence","targets":[
+  {"pair":"front","ip":"192.168.1.130","name":"Woonkamer","join_mode":"modern","scheme":"https","header":"divide10"},
+  {"pair":"center-sub","ip":"192.168.1.131","name":"Center","join_mode":"modern","scheme":"https","header":"divide10"}
+]}
+```
+```bash
+python3 tools/master-v3.py plan --config targets.json
+python3 -u tools/master-v3.py test --config targets.json --run --report result.json
+```
+
+The UI additionally captures each receiver's TCP stream, checks exact
+PCM payload SHA-256 against its independently routed fixture, compares
+record completion timing for common sample positions and collects optional
+receiver logs. Capture timing is not acoustic timing. Offline routing and
+framing tests pass; live multi-peer MIPS/QEMU behavior, output channels and
+acoustic sync are not established until measured. If a join fails, manually
+check groups before retrying. No volume set; the synthetic leader advertises
+the minimum initial receiver volume. The existing V2 fixed-port lock is
+shared so the two experiments cannot run together.
