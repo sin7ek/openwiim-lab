@@ -1,4 +1,4 @@
-# Night soak — V7.3 / Lab 0.13.3 (experimental)
+# Night soak — V7.3 / Lab 0.13.4 (experimental)
 
 Run the opt-in CLI **on the NUC**, in the same local account as the Lab. The [verified V7.2 reference results](docs/PCM_RESEARCH_RESULTS.md) are the starting point; the overnight result is not yet available.
 Both the Lab main branch and experiment/master-v2 must be updated. The
@@ -36,7 +36,7 @@ leave them unmuted. Load the Lab and Master updates; check the same 4-block
 120-second reference before starting unattended. The script only contacts the
 authenticated localhost Lab. It rechecks standalone topology and volume
 before every phase. With explicit `--lower-volume` it may lower any volume
-above 5% after verifying standalone topology; it never raises, unmutes or
+above 5% once, before the first attempt, after verifying standalone topology; it never raises, unmutes or
 restores a volume. Master checks the limit immediately before joining.
 During a guarded run the Lab samples reported volume every 15 seconds and
 stops on excessive/unreadable volume; this is not an instantaneous hardware
@@ -54,15 +54,25 @@ Without `--run` it only prints the plan; without `--seconds` and `--steps`
 it runs the full night. Add `--radio-monitor openwiim_radio.monitor` to test
 the existing stereo player for the first phase. Use tmux if disconnecting
 SSH; the program prompts for the Lab password, or uses OPENWIIM_PASSWORD
-if already set. Ctrl-C requests a stop of the current run. If playback,
-wire verification or group expiry fails, the sweep stops rather than
-blindly rejoining or changing saved groups. A successful sender can still
-have virtual buffer starvation; those diagnostics are retained and compared.
+if already set. Ctrl-C requests a stop of the current run. A terminal failed phase with a finished summary gets two retries by default
+(three total attempts); after exhaustion, the next phase runs. Each attempt
+requires fresh standalone topology, inactive Lab and volume checks. Use
+`--retries 0` to disable retries or `--retries 1` for one retry. A manual stop,
+volume alarm, unsafe identity/topology, missing summary, uncertain API start
+or service interruption aborts the sweep instead. A completed run can still
+have virtual buffer starvation; retain that result instead of retrying it.
+The full sweep exits nonzero if any phase ultimately fails. Six hours is
+nominal playback time; all retries could extend playback to 18 hours, plus
+analysis and cleanup. No automatic reconnect within a run is implemented.
 
-Allow about 28 GiB free for worst-case full captures, plus normal headroom.
+Allow about 28 GiB free for the six initial bounded captures including a
+2 GiB reserve. Before every attempt, available space must cover that capture,
+all remaining first attempts and the reserve. Retries that would encroach on
+this budget are skipped; raw evidence is never automatically deleted.
 All runs appear in the existing Lab audio history. The private
 `~/night-soak-results/<timestamp>/night-summary.zip` contains small summaries
-comparison JSON and CSV; PCAPs, individual logs and metadata remain in
+comparison JSON and CSV, per-phase outcomes and a summary ZIP per attempt;
+PCAPs, individual logs and metadata remain in
 `~/openwiim-lab/data/audio-tests/<run-id>/` (or the configured Lab data path).
 Send only the summary to share results. Wire hash and timing verification is
 not proof of continuous acoustic output. Receiver logs can rotate or omit events.

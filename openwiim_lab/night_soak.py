@@ -87,7 +87,7 @@ def summarize(row,label):
 
 
 def write_comparison(out,results):
-    fields=("label","id","status","prebuffer_blocks","native_queue_frames","live_backend",
+    fields=("phase","attempt","label","id","status","prebuffer_blocks","native_queue_frames","live_backend",
             "sender_pass","wire_verified","virtual_empty_events","virtual_unserved_frames",
             "local_clock_glitches","max_read_gap_ms","max_poll_ns","ring_backpressure_events",
             "all_peers_verified","zero_virtual_starvation")
@@ -127,7 +127,26 @@ def ready(lab,targets,lower=False,wait_seconds=120):
             raise RuntimeError(f'{t["pair"]}: set volume <= {MAX_VOLUME}% and unmute first')
 
 
-def run(lab,phases,out,lower=False):
+def capture_budget(phase):
+    return 4*audio_tests.long_capture_kb(phase["request"]["seconds"])*1024
+
+
+def safety_stop(row):
+    """Do not retry a stop, volume alarm or unsafe identity/topology preflight."""
+    if row["status"] in ("cancelled","interrupted"):
+        return True
+    sender=(row.get("analysis") or {}).get("sender") or {}
+    messages=" ".join(str(x) for x in [*row.get("warnings",[]),sender.get("error","")]).lower()
+    return any(s in messages for s in (
+        "volume guard","volume exceeds","volume limit","exceeds test limit",
+        "volume changed","invalid volume","unreadable volume","muted",
+        "unexpected devicename","unexpected receiver identity","receiver identity",
+        "must be standalone","active followers","ungroup first"))
+
+
+def run(lab,phases,out,lower=False,retries=2):
+    if not phases or type(retries) is not int or not 0<=retries<=2:
+        raise ValueError("Choose at least one phase and 0–2 retries.")
     info=lab.call("audio-tests/info")
     for capability in ("enabled","v7_available","latency_sweep_available","soak_volume_limit_available","capture_tool_available","rootfs_available"):
         if not info.get(capability):raise RuntimeError(f"Lab capability missing: {capability}")
@@ -136,49 +155,79 @@ def run(lab,phases,out,lower=False):
     if any(p["request"]["live_backend"]=="pulse-monitor" for p in phases) and not info.get("pulse_monitor_available"):
         raise RuntimeError("Pulse capture unavailable.")
     dest=Path(info["input_directory"]).parent
-    need=2*1024**3+sum(4*audio_tests.long_capture_kb(p["request"]["seconds"])*1024 for p in phases)
+    headroom=2*1024**3
+    budgets=[capture_budget(p) for p in phases]
+    need=headroom+sum(budgets)
     if shutil.disk_usage(dest).free<need:raise RuntimeError(f"Need {need/1024**3:.1f} GiB free for bounded full captures.")
     out.mkdir(mode=0o700,parents=True,exist_ok=False)
     results=[];active=None
+    outcomes=[dict(phase=i,label=p["label"],status="pending",attempts=0) for i,p in enumerate(phases,1)]
     write_json(out/"plan.json",phases)
+    write_json(out/"retry-policy.json",{"retries":retries,"reserve_future_phases":True,"headroom_bytes":headroom})
+    write_json(out/"phase-results.json",outcomes)
     try:
         for i,p in enumerate(phases,1):
-            req=p["request"]
-            ready(lab,req["targets"],lower=lower)
-            print(f"Step {i}/{len(phases)}: {p['label']} · {req['prebuffer_blocks']} blocks · {req['native_queue_frames']} frames",flush=True)
-            row=lab.call("audio-tests/start-multi",req)
-            active=row["id"]
-            if not re.fullmatch(r"[a-f0-9]{32}",active):raise RuntimeError("Invalid run ID")
-            write_json(out/"active.json",{"id":active,"step":i})
-            deadline=time.monotonic()+req["seconds"]+1200
-            while True:
-                row=lab.call("audio-tests/runs/"+active)
-                if row["status"] in TERMINAL and "summary.zip" in row.get("files",[]):break
-                if row["status"]=="interrupted" or time.monotonic()>deadline:
-                    raise RuntimeError("Run interrupted, timed out, or summary missing")
-                time.sleep(10)
-            summary=summarize(row,p["label"])
-            results.append(summary);write_json(out/"results.json",results);write_comparison(out,results)
-            # Copy the small, existing summary only; raw evidence stays in the Lab.
-            source=dest/"audio-tests"/active/"summary.zip"
-            if source.is_file() and not source.is_symlink():shutil.copyfile(source,out/f"{i:02d}-{p['label']}.zip")
-            print(json.dumps({k:summary[k] for k in ("status","wire_verified","virtual_unserved_frames","local_clock_glitches")}),flush=True)
-            active=None;(out/"active.json").unlink(missing_ok=True)
-            if row["status"]!="completed":
-                # Buffer-quality failures are retained when sender completed; don't
-                # continue blind after a failed transfer/lifecycle or safety stop.
-                raise RuntimeError("Incomplete run; stopping sweep. Inspect evidence.")
+            req=p["request"];outcome=outcomes[i-1]
+            for attempt in range(1,retries+2):
+                # Reserve enough capture space for every remaining first attempt.
+                required=headroom+sum(budgets[i-1:])
+                if shutil.disk_usage(dest).free<required:
+                    if attempt==1:raise RuntimeError("Insufficient capture space for remaining phases.")
+                    outcome.update(status="failed",reason="retry_budget_exhausted")
+                    print(f"Step {i}: retry skipped to preserve capture space for later phases.",flush=True)
+                    break
+                ready(lab,req["targets"],lower=lower and i==1 and attempt==1)
+                outcome.update(status="running",attempts=attempt)
+                write_json(out/"phase-results.json",outcomes)
+                print(f"Step {i}/{len(phases)} attempt {attempt}/{retries+1}: {p['label']} · {req['prebuffer_blocks']} blocks · {req['native_queue_frames']} frames",flush=True)
+                row=lab.call("audio-tests/start-multi",req)
+                rid=row["id"]
+                if not re.fullmatch(r"[a-f0-9]{32}",rid):raise RuntimeError("Invalid run ID")
+                active=rid
+                write_json(out/"active.json",{"id":active,"step":i,"attempt":attempt})
+                deadline=time.monotonic()+req["seconds"]+1200
+                while True:
+                    row=lab.call("audio-tests/runs/"+active)
+                    if row["status"] in TERMINAL and "summary.zip" in row.get("files",[]):break
+                    if row["status"]=="interrupted" or time.monotonic()>deadline:
+                        raise RuntimeError("Run interrupted, timed out, or summary missing")
+                    time.sleep(10)
+                summary=summarize(row,p["label"])
+                summary.update(phase=i,attempt=attempt)
+                results.append(summary);write_json(out/"results.json",results);write_comparison(out,results)
+                # Retain every attempt. Raw evidence always stays in the Lab.
+                source=dest/"audio-tests"/active/"summary.zip"
+                if source.is_file() and not source.is_symlink():
+                    shutil.copyfile(source,out/f"{i:02d}-{p['label']}-attempt-{attempt:02d}.zip")
+                print(json.dumps({k:summary[k] for k in ("status","wire_verified","virtual_unserved_frames","local_clock_glitches")}),flush=True)
+                active=None;(out/"active.json").unlink(missing_ok=True)
+                if safety_stop(row):
+                    outcome.update(status="aborted",reason="safety_or_manual_stop")
+                    raise RuntimeError("Safety stop or interrupted/cancelled run; stopping sweep. Inspect evidence.")
+                if row["status"]=="completed":
+                    outcome.update(status="completed")
+                    break
+                outcome.update(status="failed",reason="attempts_exhausted" if attempt==retries+1 else "retry_pending")
+                write_json(out/"phase-results.json",outcomes)
+                if attempt<=retries:print("Phase failed; checking standalone topology and volume before retry.",flush=True)
+            if outcome["status"]=="completed":outcome.pop("reason",None)
+            write_json(out/"phase-results.json",outcomes)
+            if outcome["status"]=="failed":print(f"Step {i} failed; moving to next phase after safety checks.",flush=True)
         # Allow group expiry after last phase as well; do not change any profile.
         ready(lab,phases[-1]["request"]["targets"])
+        return all(o["status"]=="completed" for o in outcomes)
     finally:
         if active:
             try:lab.call("audio-tests/runs/"+active+"/stop",{})
             except Exception as exc:print(f"Stop request failed: {exc}; check UI",flush=True)
-        if results:
-            with zipfile.ZipFile(out/"night-summary.zip","w",zipfile.ZIP_DEFLATED) as z:
-                for p in sorted(out.glob("*.json")):z.write(p,p.name)
-                z.write(out/"comparison.csv","comparison.csv")
-                for p in sorted(out.glob("[0-9][0-9]-*.zip")):z.write(p,p.name)
+        for o in outcomes:
+            if o["status"]=="running" or o.get("reason")=="retry_pending":
+                o.update(status="aborted",reason="sweep_interrupted_or_preflight_failed")
+        write_json(out/"phase-results.json",outcomes)
+        with zipfile.ZipFile(out/"night-summary.zip","w",zipfile.ZIP_DEFLATED) as z:
+            for p in sorted(out.glob("*.json")):z.write(p,p.name)
+            if (out/"comparison.csv").is_file():z.write(out/"comparison.csv","comparison.csv")
+            for p in sorted(out.glob("[0-9][0-9]-*.zip")):z.write(p,p.name)
         print(f"Results: {out} (raw PCAPs remain in Lab)",flush=True)
 
 
@@ -187,10 +236,11 @@ def main():
     for role in ROLES:parser.add_argument("--"+("center" if role=="center-sub" else role),required=True)
     parser.add_argument("--seconds",type=int,default=3600,help="Seconds per step; 120 for smoke test")
     parser.add_argument("--steps",type=int,choices=range(1,7),default=6)
+    parser.add_argument("--retries",type=int,choices=range(3),default=2,help="Retries after failed phase (default 2; safety stops are not retried)")
     parser.add_argument("--radio-monitor",help="Optional stereo monitor for first step")
     parser.add_argument("--multichannel-monitor",help="Optional explicit eight-channel monitor for other steps")
     parser.add_argument("--run",action="store_true",help="Actually play test audio")
-    parser.add_argument("--lower-volume",action="store_true",help="Explicitly lower receivers above 5%; never raise or restore")
+    parser.add_argument("--lower-volume",action="store_true",help="Lower receivers above 5%% before first attempt only; never raise or restore")
     parser.add_argument("--output",type=Path,default=Path.home()/"night-soak-results"/time.strftime("%Y%m%d-%H%M%S"))
     args=parser.parse_args()
     phases=plan([args.front,args.center,args.surround,args.height],args.seconds,args.radio_monitor,args.multichannel_monitor,args.steps)
@@ -200,7 +250,8 @@ def main():
     def stop(signum,frame):raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,stop)
     lab=Lab(os.environ.get("OPENWIIM_PASSWORD") or getpass.getpass("OpenWiiM Lab password: "))
-    try:run(lab,phases,args.output,args.lower_volume)
+    try:
+        if not run(lab,phases,args.output,args.lower_volume,args.retries):raise SystemExit(1)
     finally:lab.close()
 
 

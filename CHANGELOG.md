@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.4 — Night soak retries (experimental)
+
+- Two automatic retries per terminal failed phase, then continue with the next phase after safety preflight. Configurable 0–2 retries.
+- Preserve every attempt and phase outcome, with a disk-space reserve for remaining first attempts. Manual cancellation, volume safety alarms, unsafe topology and uncertain run state abort the sweep. Completed noisy/underrun measurements are not retried.
+- Retry orchestration and safety decisions covered by mocked API tests; full overnight hardware run still pending.
+
 ## 0.13.3 — Night soak (experimental)
 
 - Local opt-in six-phase overnight buffer sweep, each run retaining its own full PCM wire verification, syslogs and compact summary.
