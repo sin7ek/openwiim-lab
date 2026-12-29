@@ -20,7 +20,7 @@ from typing import Literal
 import uuid
 import zipfile
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import network, syslog, master_wire, master_report, multi_wire, pcm_matrix, long_wire
 
@@ -92,9 +92,16 @@ class MultiSettings(BaseModel):
     delay_ms: list[float]=Field(default_factory=lambda:[0.0]*8,min_length=8,max_length=8)
 
     matrix: dict | None = None
-    prebuffer_blocks: Literal[8,16,32,64]=32
+    prebuffer_blocks: Literal[1,2,4,8,16,32,64]=32
+    native_queue_frames: Literal[2048,4096,8192]=8192
     live_backend: Literal["fifo","fixture","alsa","pipewire"]="fifo"
     capture_target: str|None=None
+
+    @field_validator("prebuffer_blocks","native_queue_frames",mode="before")
+    @classmethod
+    def strict_buffer_int(cls,value):
+        if type(value) is not int:raise ValueError("Buffer setting must be an integer.")
+        return value
 
     @model_validator(mode="after")
     def unique_targets(self):
@@ -112,8 +119,8 @@ class MultiSettings(BaseModel):
             self.matrix=pcm_matrix.validate(self.matrix)
         if self.engine=="v3" and (self.source!="test" or any(self.gain_db) or any(self.delay_ms) or self.matrix is not None):
             raise ValueError("External input, DSP and custom routing require Master V4.")
-        if self.engine!="v7" and (self.live_backend!="fifo" or self.capture_target is not None or self.prebuffer_blocks!=32):
-            raise ValueError("Live capture backend and adjustable prebuffer require V7.")
+        if self.engine!="v7" and (self.live_backend!="fifo" or self.capture_target is not None or self.prebuffer_blocks!=32 or self.native_queue_frames!=8192):
+            raise ValueError("Live capture backend and adjustable buffers require V7.")
         if self.live_backend!="fifo":
             if self.source!="live" or self.input_name is not None:
                 raise ValueError("Direct capture requires live source without filename.")
@@ -480,6 +487,12 @@ class Runner:
         try:return (self.master_dir/"tools/pcm_matrix.py").is_file() and b"MATRIX_AVAILABLE=True" in (self.master_dir/"tools/master-v4.py").read_bytes()
         except OSError:return False
 
+    def latency_sweep_available(self):
+        try:
+            with (self.master_dir/"tools/master-v7.py").open("rb") as f:
+                return b"LATENCY_SWEEP_AVAILABLE=True" in f.read(262144)
+        except OSError:return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "multi_available":(self.master_dir/"tools/master-v3.py").is_file() and (self.master_dir/"research/master-v2/pcm_router_shim.c").is_file(),
@@ -488,6 +501,7 @@ class Runner:
                 "v5_available":(self.master_dir/"tools/master-v5.py").is_file() and self.matrix_available(),
                 "v6_available":(self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
                 "v7_available":(self.master_dir/"tools/master-v7.py").is_file() and (self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
+                "latency_sweep_available":self.latency_sweep_available(),
                 "alsa_capture_available":bool(shutil.which("arecord")),
                 "pipewire_capture_available":bool(shutil.which("pw-cat")),
                 "input_directory":str(self.input_dir),
@@ -568,6 +582,8 @@ class Runner:
         if s.engine=="v5" and not self.info()["v5_available"]: raise ValueError("Update Master for V5.")
         if s.engine=="v6" and not self.info()["v6_available"]: raise ValueError("Update Master for V6.")
         if s.engine=="v7" and not self.info()["v7_available"]: raise ValueError("Update Master for V7.")
+        if s.engine=="v7" and (s.prebuffer_blocks<8 or s.native_queue_frames!=8192) and not self.latency_sweep_available():
+            raise ValueError("Update Master for V7.1 latency sweep.")
         if s.live_backend in ("alsa","pipewire") and not shutil.which("arecord" if s.live_backend=="alsa" else "pw-cat"):
             raise ValueError("Install the selected local capture tool first.")
         if s.matrix is not None and not self.matrix_available():raise ValueError("Update Master for channel matrix support.")
@@ -612,7 +628,10 @@ class Runner:
             master=routes[0][0]
             config=dict(master=master,seconds=s.seconds,pattern=s.pattern,targets=targets)
             if s.engine in ("v4","v5","v6","v7"):config.update(source=s.source,gain_db=s.gain_db,delay_ms=s.delay_ms)
-            if s.engine=="v7":config.update(live_backend=s.live_backend,capture_target=s.capture_target,prebuffer_blocks=s.prebuffer_blocks)
+            if s.engine=="v7":
+                config.update(live_backend=s.live_backend,capture_target=s.capture_target,prebuffer_blocks=s.prebuffer_blocks)
+                # Preserve compatibility with V7.0 (implicit 8192).
+                if self.latency_sweep_available():config["native_queue_frames"]=s.native_queue_frames
             if s.matrix is not None:config["matrix"]=s.matrix
             write_json(d/"config.json",config)
             if s.receiver_log:

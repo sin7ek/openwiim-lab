@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.8.1"></script>
+<script defer src="/static/app.js?v=0.13.1"></script>
 </head>
 <body>
 <div class="shell">
@@ -190,7 +190,8 @@
         <label id="multiInputLabel" hidden>Filename / FIFO<input id="multiInputName" placeholder="live.pcm" maxlength="128"></label>
       </div>
       <div class="toolbar" id="multiV7" hidden>
-        <label>Input prebuffer<select id="multiPrebuffer"><option value="8">8 blocks · 171 ms</option><option value="16">16 blocks · 341 ms</option><option value="32" selected>32 blocks · 683 ms (V6 reference)</option><option value="64">64 blocks · 1365 ms</option></select></label>
+        <label>Input prebuffer<select id="multiPrebuffer"><option value="1" disabled>1 block · 21 ms (experimental)</option><option value="2" disabled>2 blocks · 43 ms (experimental)</option><option value="4" disabled>4 blocks · 85 ms (experimental)</option><option value="8">8 blocks · 171 ms</option><option value="16">16 blocks · 341 ms</option><option value="32" selected>32 blocks · 683 ms (V6 reference)</option><option value="64">64 blocks · 1365 ms</option></select></label>
+        <label id="multiNativeQueueLabel" hidden>Virtual renderer queue<select id="multiNativeQueue"><option value="2048">2048 frames · 43 ms</option><option value="4096">4096 frames · 85 ms</option><option value="8192" selected>8192 frames · 171 ms (reference)</option></select></label>
         <label id="multiBackendLabel">Live source<select id="multiBackend"><option value="fifo">External FIFO</option><option value="fixture">Automatic paced diagnostic</option><option value="alsa">ALSA capture</option><option value="pipewire">PipeWire capture</option></select></label>
         <label id="multiCaptureLabel" hidden>Capture target<input id="multiCaptureTarget" placeholder="hw:0,0 or PipeWire node ID/name" maxlength="128"></label>
       </div>

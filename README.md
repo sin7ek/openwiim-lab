@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.10.1** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.1** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -667,13 +667,20 @@ prediction. No real-time HDMI input, adaptive clock conversion, receiver
 audio/sync measurement or Android/WiiM mixed playback has been verified.
 
 
-## Live input latency pilot (V7, Lab 0.13)
+## Live input latency pilot (V7, Lab 0.13.1)
 
 Update both Lab and the experimental master in System & updates. Select V7,
 Live PCM and Automatic paced diagnostic to run a separate realtime input
 process without manually starting a FIFO. Start at 120 seconds and 32
 prebuffer blocks, compare 16 and 8 only after a pass. Existing V6 remains
 the reference. View delivery/lead metrics and export the compact summary ZIP.
+
+With Master V7.1, continue to 4, 2 and 1 blocks after the successful
+8-block reference. Keep the virtual renderer queue at 8192 until the
+shortest stable input prebuffer is found and soak-tested. Then test
+4096 and 2048 independently. Queue telemetry and wire verification are
+not proof of physical receiver latency. The defaults remain unchanged;
+new choices require updating Master in System & updates.
 
 To capture an eight-channel local audio source, choose ALSA (install
 `alsa-utils`, inspect sources with `arecord -L`) or PipeWire (install

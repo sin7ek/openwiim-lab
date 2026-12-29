@@ -77,10 +77,29 @@ class LongTests(unittest.TestCase):
         alsa=dict(good,live_backend="alsa",capture_target="hw:0,0")
         self.assertEqual(audio_tests.MultiSettings(targets=[target],**alsa).capture_target,"hw:0,0")
         for opts in (dict(good,engine="v6"),dict(good,input_name="a.pcm"),
-                     dict(good,source="test"),dict(good,prebuffer_blocks=4),
+                     dict(good,source="test"),dict(good,prebuffer_blocks=3),dict(good,prebuffer_blocks=True),
+                     dict(good,native_queue_frames=1024),dict(good,native_queue_frames=4096.0),
                      dict(alsa,capture_target="--help"),dict(alsa,capture_target=None),
                      dict(alsa,capture_target="hw:0,0;foo")):
             with self.assertRaises(ValueError):audio_tests.MultiSettings(targets=[target],**opts)
+
+    def test_v71_buffer_capabilities(self):
+        target={"ip":"192.168.1.130","pair":"front"}
+        for b in (1,2,4,8,16,32,64):
+            for q in (2048,4096,8192):
+                s=audio_tests.MultiSettings(targets=[target],engine="v7",prebuffer_blocks=b,native_queue_frames=q)
+                self.assertEqual((s.prebuffer_blocks,s.native_queue_frames),(b,q))
+        with self.assertRaises(ValueError):
+            audio_tests.MultiSettings(targets=[target],engine="v6",native_queue_frames=4096)
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td); (p/"tools").mkdir()
+            r=audio_tests.Runner(p/"runs",p/"mask",master_dir=p)
+            self.assertFalse(r.latency_sweep_available())
+            script=p/"tools/master-v7.py"
+            script.write_text('VERSION="7.0.0-experimental"')
+            self.assertFalse(r.latency_sweep_available())
+            script.write_text("LATENCY_SWEEP_AVAILABLE=True")
+            self.assertTrue(r.info()["latency_sweep_available"])
 
     def test_v5_settings_and_bundle(self):
         target={"ip":"192.168.1.130","pair":"front"}

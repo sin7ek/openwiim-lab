@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 — Independent latency sweep (experimental)
+
+- V7.1 adds 1/2/4 input blocks and a separate 2048/4096/8192-frame virtual renderer queue. Requires the updated Master checkout; old V7.0 remains usable with its original limits and default queue.
+- Show sampled queue minimum, unserved duration, and sender stamp glitches alongside input prebuffer and wire evidence. Neither buffer is a physical receiver latency setting.
+- The 32/16/8-block four-peer 120 s tests passed full PCM verification with no logged underrun or virtual starvation. Smaller settings require hardware validation.
+
 ## 0.13.0 — Live latency pilot (experimental)
 
 - V7: adjustable input prebuffer, independent automatic realtime fixture, explicit ALSA/PipeWire capture, FIFO, input delivery/peer lead telemetry. Existing V6 engine and 48 kHz PCM transport preserved.

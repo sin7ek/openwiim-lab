@@ -450,7 +450,7 @@ async function audioLoad(prefer=null){
  audioVolumeSelected();
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;audioOptions();
- $("multiReady").textContent=r.v7_available?"Master V7 · live input latency pilot":r.v6_available?"Master V6 · bounded live PCM up to 60 min":r.v5_available?"Master V5 · up to 60 min diagnostics":r.matrix_available?"Master V4.1 · channel matrix available":r.v4_available?"Master V4 available · update for channel matrix":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
+ $("multiReady").textContent=r.v7_available?(r.latency_sweep_available?"Master V7.1 · buffer sweep":"Master V7 · live input latency pilot"):r.v6_available?"Master V6 · bounded live PCM up to 60 min":r.v5_available?"Master V5 · up to 60 min diagnostics":r.matrix_available?"Master V4.1 · channel matrix available":r.v4_available?"Master V4 available · update for channel matrix":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
  if(!r.v7_available&&$("multiEngine").value==="v7")$("multiEngine").value=r.v6_available?"v6":"v4";
  if(!r.v6_available&&$("multiEngine").value==="v6")$("multiEngine").value=r.v5_available?"v5":"v4";
  if(!r.v5_available&&$("multiEngine").value==="v5")$("multiEngine").value="v4";
@@ -509,7 +509,14 @@ function audioRender(r){
   const delivery=r.analysis?.sender?.live_delivery;
   if(delivery){
     rows.push(["V7 source / codec",delivery.backend+" / "+delivery.wire_codec]);
-    rows.push(["Observed input prebuffer (ms)",diagNumber(delivery.observed_prebuffer_frames*1000/48000)]);
+    rows.push(["Observed input prebuffer (ms)",delivery.observed_prebuffer_frames==null?"—":diagNumber(delivery.observed_prebuffer_frames*1000/48000)]);
+    rows.push(["Virtual renderer queue (frames / ms)",delivery.native_queue_frames==null?"—":delivery.native_queue_frames+" / "+diagNumber(delivery.native_queue_frames*1000/48000)]);
+    const queue=r.analysis?.sender?.virtual_queue_samples||[];
+    if(queue.length){
+      rows.push(["Minimum sampled virtual queue (frames)",Math.min(...queue.map(q=>q.queued))]);
+      rows.push(["Virtual queue (empty events / unserved ms, last sample)",queue.at(-1).empty_events+" / "+diagNumber(queue.at(-1).unserved_frames*1000/48000)]);
+    }
+    rows.push(["Sender stamp glitches",r.analysis?.sender?.sender_local_stamp_glitches??"—"]);
     rows.push(["Read-completion gap max (ms)",diagNumber(delivery.max_read_gap_ms)]);
     rows.push(["Source delivery rate (frames/s; host only)",diagNumber(delivery.observed_delivery_frames_per_s)]);
     rows.push(["Least published lead, fastest peer (ms)",delivery.min_fastest_peer_lead_frames==null?"—":diagNumber(delivery.min_fastest_peer_lead_frames*1000/48000)]);
@@ -615,6 +622,14 @@ function multiOptions(){
  const external=input&&$("multiSource").value!=="test";
  const live=v7&&$("multiSource").value==="live";
  $("multiV7").hidden=!v7;
+ const sweep=v7&&audioSetup?.latency_sweep_available;
+ $("multiNativeQueueLabel").hidden=!sweep;
+ $("multiNativeQueue").disabled=!sweep;
+ for(const o of $("multiPrebuffer").options||[])o.disabled=Number(o.value)<8&&!sweep;
+ if(!sweep){
+  if(Number($("multiPrebuffer").value)<8)$("multiPrebuffer").value="32";
+  $("multiNativeQueue").value="8192";
+ }
  $("multiBackendLabel").hidden=!live;
  for(const o of $("multiBackend").options||[])o.disabled=(o.value==="alsa"&&!audioSetup?.alsa_capture_available)||(o.value==="pipewire"&&!audioSetup?.pipewire_capture_available);
  if(!["fifo","fixture","alsa","pipewire"].includes($("multiBackend").value))$("multiBackend").value="fifo";
@@ -626,7 +641,7 @@ function multiOptions(){
  $("multiInputLabel").hidden=!external||direct;
  $("multiPattern").disabled=external;
  $("multiInputName").required=!!external&&!direct;
- $("multiInputNote").textContent=direct?(capture?"Explicit eight-channel local capture target; verify FL FR C LFE SL SR HL HR order and level. The audio graph may convert formats. No automatic drift correction.":"Independent realtime diagnostic process, no terminal or FIFO needed. Compare input lead and delivery timing; not acoustic latency."):external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):v5?"V5: repeated 8 s diagnostic, uninterrupted clock; zero delay, local large PCAPs, compact ZIP.":v7?"V7: bounded shared-clock run; selectable input prebuffer, no seamless reconnect.":v6?"V6: bounded ring, live/fixed file or test signal; compact ZIP and exact byte verification.":"Test tones; gain and delay are optional in V4.";
+ $("multiInputNote").textContent=direct?(capture?"Explicit eight-channel local capture target; verify FL FR C LFE SL SR HL HR order and level. The audio graph may convert formats. No automatic drift correction.":"Independent realtime diagnostic process, no terminal or FIFO needed. Compare input lead and delivery timing; change one buffer at a time. Neither input prebuffer nor virtual renderer queue measures acoustic latency."):external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):v5?"V5: repeated 8 s diagnostic, uninterrupted clock; zero delay, local large PCAPs, compact ZIP.":v7?"V7: bounded shared-clock run; selectable input prebuffer, no seamless reconnect.":v6?"V6: bounded ring, live/fixed file or test signal; compact ZIP and exact byte verification.":"Test tones; gain and delay are optional in V4.";
 }
 $("multiEngine").onchange=multiOptions;
 $("multiSource").onchange=multiOptions;
@@ -651,6 +666,7 @@ $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…
   }
   if(engine==="v7"){
    req.prebuffer_blocks=Number($("multiPrebuffer").value||32);
+   if(audioSetup.latency_sweep_available)req.native_queue_frames=Number($("multiNativeQueue").value||8192);
    req.live_backend=source==="live"?$("multiBackend").value:"fifo";
    if(["alsa","pipewire"].includes(req.live_backend))req.capture_target=$("multiCaptureTarget").value.trim();
   }

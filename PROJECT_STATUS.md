@@ -145,3 +145,23 @@ The session stays bounded to an hour. Source clock servo/ASRC, continuous
 operation with rollover, recovery, physical output calibration and Rust node
 integration remain future milestones. LC3plus HR 2.5/5/10 ms benchmark is
 offline only; actual WiiM PCM does not use this codec.
+
+
+### V7.1 independent buffer sweep — 2026-12-29
+
+Owner-provided four-peer 120 s paced fixture summaries at 32, 16 and
+8 input blocks report complete matching payload hashes and zero sampled
+unserved frames or receiver-log underrun/XRUN/sync-lost lines. With 8
+blocks the observed input prebuffer was 8192 frames (170.7 ms nominal),
+sender completion residual 3.786 ms, and max accepted input residual
+3.632 ms; all six common candidate timestamp comparisons were zero.
+Network record-availability interval reached 121.55 ms on one peer,
+with no missing PCM bytes. This is not a measurement of physical audio
+latency or synchronization. No private captures or identities published.
+
+V7.1 exposes smaller input-prebuffer settings (1/2/4 blocks) and
+independent virtual renderer capacities (2048/4096/8192 frames).
+The existing V7.0 default and earlier engines remain unchanged.
+Run a one-variable sweep and a long soak before using any new smaller
+setting. Real capture, clock correction, persistent rollover, Rust
+receiver integration and physical latency measurement remain open.
