@@ -155,3 +155,10 @@ These research milestones are not release-version commitments.
 - [x] Opt-in fast-forward UI update and supervised restart; local rotating service log and receiver/test text viewers (0.8.0).
 - [ ] Hardware validation of live UI update/restart on the NUC; manual recovery when dependency changes or service startup fails.
 - [ ] Isolate the native WMRM PCM media header at its emission path and test nominal 44,100 versus candidate 4,410 rate marker without changing true sample count or timebase. Confirm receiver format, cache-empty events, complete TCP capture and audible/acoustic results before any adoption. Repeat with 48,000/4,800 if informative.
+
+
+### Master V4 follow-up
+- [x] Bounded 8-channel input + per-channel gain/delay and PCAP evidence.
+- [ ] Verify file and real-time FIFO paths on all four WiiM receivers.
+- [ ] Measure UMIK-1 acoustic output timing and calibrate delays.
+- [ ] Continuous live source clock adaptation and OpenSurround integration.

@@ -95,3 +95,13 @@
 ### Experimental multi-pair master (0.9.0)
 
 One A31 instance, per-peer PCM fixture substitution, 48 kHz shared timeline, logical height pair 13. Offline verification only until live hardware run. Per-receiver capture and SHA-256 checks separate payload correctness from shared-clock and physical sync claims. No native profile change or automatic group cleanup.
+
+
+### V4 (0.10.0, hardware experimental)
+V3.0.1 completed both 120-second four-peer PCM tests; all routed payload
+hashes matched and the common metadata timestamps differed by at most
+0.101 ms in the continuous run, 0 ms in the sequence run. No physical
+output sync has been measured. Center syslog acquisition failed on both
+long tests. V4 keeps the native transport and adds bounded raw/WAV/FLAC/FIFO
+input and eight independent gain/delay controls. Playback state does not
+block a confirmed standalone join. Hardware test of V4 is pending.

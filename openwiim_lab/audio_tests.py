@@ -6,6 +6,8 @@ firmware write or speculative cleanup command. Evidence is local and private.
 import asyncio
 from datetime import datetime, timezone
 import hashlib
+import math
+import stat
 import json
 import os
 from pathlib import Path
@@ -80,13 +82,42 @@ class MultiSettings(BaseModel):
     pattern: Literal["sequence","continuous"]="sequence"
     receiver_log: bool=True
     confirm: bool=False
+    engine: Literal["v3","v4"]="v3"
+    source: Literal["test","raw","media","live"]="test"
+    input_name: str|None=None
+    gain_db: list[float]=Field(default_factory=lambda:[0.0]*8,min_length=8,max_length=8)
+    delay_ms: list[float]=Field(default_factory=lambda:[0.0]*8,min_length=8,max_length=8)
 
     @model_validator(mode="after")
     def unique_targets(self):
         for t in self.targets: network.local_ip(t.ip)
         if len({t.ip for t in self.targets})!=len(self.targets) or len({t.pair for t in self.targets})!=len(self.targets):
             raise ValueError("Choose distinct IP addresses and pairs.")
+        if any(not math.isfinite(x) or not -60<=x<=12 for x in self.gain_db) or any(
+                not math.isfinite(x) or not 0<=x<=250 for x in self.delay_ms):
+            raise ValueError("Gain -60..12 dB and delay 0..250 ms per channel.")
+        if self.engine=="v3" and (self.source!="test" or any(self.gain_db) or any(self.delay_ms)):
+            raise ValueError("External input and DSP require Master V4.")
+        if self.source=="test":
+            if self.input_name is not None:raise ValueError("Test source takes no filename.")
+        elif not self.input_name or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}",self.input_name):
+            raise ValueError("Choose a basename inside the local audio-inputs directory.")
         return self
+
+def local_input(directory,s):
+    if s.source=="test":return None
+    directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if directory.is_symlink():raise ValueError("Invalid input directory.")
+    path=directory/s.input_name
+    if path.is_symlink():raise ValueError("Input symlinks are not allowed.")
+    mode=path.stat().st_mode
+    if s.source=="live":
+        if not stat.S_ISFIFO(mode):raise ValueError("Create a named FIFO (mkfifo) in audio-inputs first.")
+    elif not stat.S_ISREG(mode):raise ValueError("Expected a regular audio file.")
+    if s.source=="media" and (path.suffix.lower() not in (".wav",".flac") or not shutil.which("ffmpeg") or not shutil.which("ffprobe")):
+        raise ValueError("WAV/FLAC requires local ffmpeg and ffprobe.")
+    if s.source=="raw" and path.stat().st_size<s.seconds*48000*16:raise ValueError("Raw PCM file is too short.")
+    return path
 
 def write_private(path, data):
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -270,6 +301,7 @@ class Runner:
     def __init__(self, base, mask, enabled=False, master_dir=None, root=None):
         self.base=Path(base).resolve()
         self.mask=Path(mask)
+        self.input_dir=self.base.parent/"audio-inputs"
         self.enabled=enabled
         self.master_dir=Path(master_dir or os.environ.get("OPENWIIM_MASTER_V2_DIR",str(Path.home()/"openwiim-master-v2"))).expanduser().resolve()
         self.root=Path(root or os.environ.get("OPENWIIM_A31_ROOTFS",str(Path.home()/"openwiim-lab/evidence/firmware/arylic-rootfs"))).expanduser().resolve()
@@ -314,6 +346,8 @@ class Runner:
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "multi_available":(self.master_dir/"tools/master-v3.py").is_file() and (self.master_dir/"research/master-v2/pcm_router_shim.c").is_file(),
+                "v4_available":(self.master_dir/"tools/master-v4.py").is_file(),
+                "input_directory":str(self.input_dir),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
                 "capture_tool_available":bool(shutil.which("dumpcap")),
                 "decoder_mask_available":self.mask.is_file(),
@@ -386,6 +420,8 @@ class Runner:
         if not self.info()["multi_available"] or not self.info()["rootfs_available"]:
             raise ValueError("Update the experiment/master-v2 checkout and configure A31 rootfs.")
         if not shutil.which("dumpcap"): raise ValueError("Non-root dumpcap required.")
+        if s.engine=="v4" and not self.info()["v4_available"]: raise ValueError("Update Master for V4.")
+        input_path=local_input(self.input_dir,s)
         targets=[]
         for t,device in zip(s.targets,devices):
             if device["ip"]!=t.ip or not device.get("name") or device["scheme"] not in ("http","https"):
@@ -400,10 +436,10 @@ class Runner:
                "settings":s.model_dump(exclude={"confirm"}),"warnings":[],"analysis":{}}
         write_json(d/"state.json",state)
         self.active_id=rid;self.cancel_requested=False
-        self.task=asyncio.create_task(self.run_multi(s,targets,devices,d,state))
+        self.task=asyncio.create_task(self.run_multi(s,targets,devices,d,state,input_path))
         return state
 
-    async def run_multi(self,s,targets,devices,d,state):
+    async def run_multi(self,s,targets,devices,d,state,input_path=None):
         state.update(status="running",started=iso())
         caps=[];tasks=[];sender_started=False;before={}
         def stage(label):
@@ -422,7 +458,9 @@ class Runner:
             routes=await asyncio.gather(*(get_route(t["ip"]) for t in targets))
             if len({r[0] for r in routes})!=1: raise ValueError("All receivers must use the same local master IP.")
             master=routes[0][0]
-            write_json(d/"config.json",dict(master=master,seconds=s.seconds,pattern=s.pattern,targets=targets))
+            config=dict(master=master,seconds=s.seconds,pattern=s.pattern,targets=targets)
+            if s.engine=="v4":config.update(source=s.source,gain_db=s.gain_db,delay_ms=s.delay_ms)
+            write_json(d/"config.json",config)
             if s.receiver_log:
                 stage("Reading pre-test archive fingerprints")
                 for t in targets:
@@ -446,8 +484,10 @@ class Runner:
             if any(p.returncode is not None for p in caps):raise RuntimeError("Capture stopped before playback.")
             stage("Running shared-clock multichannel PCM")
             state["sender_started"]=iso();write_json(d/"state.json",state)
-            self.sender=await spawn([sys.executable,"-u",str(self.master_dir/"tools/master-v3.py"),"test","--run",
-              "--root",str(self.root),"--config",str(d/"config.json"),"--report",str(d/"sender.json")],"sender.log")
+            command=[sys.executable,"-u",str(self.master_dir/("tools/master-v4.py" if s.engine=="v4" else "tools/master-v3.py")),"test","--run",
+              "--root",str(self.root),"--config",str(d/"config.json"),"--report",str(d/"sender.json")]
+            if input_path is not None:command += ["--input",str(input_path)]
+            self.sender=await spawn(command,"sender.log")
             sender_started=True
             if self.cancel_requested:await interrupt(self.sender)
             try:await asyncio.wait_for(self.sender.wait(),s.seconds+260)

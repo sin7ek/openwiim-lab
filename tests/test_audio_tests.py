@@ -212,6 +212,17 @@ class MultiSettingsTests(unittest.TestCase):
                         [target,{**target,"ip":"192.168.10.12"}],[{**target,"ip":"8.8.8.8"}]):
             with self.assertRaises(ValidationError):a.MultiSettings(targets=targets)
         with self.assertRaises(ValidationError):a.MultiSettings(targets=[target],seconds=30)
+    def test_v4_sources_and_bounds(self):
+        target=dict(ip=D["ip"],pair="height")
+        base=dict(targets=[target],engine="v4",source="live",input_name="live.pcm")
+        for extra in (dict(engine="v3"),dict(input_name="../bad"),dict(delay_ms=[0]*7+[251]),dict(gain_db=[float("nan")]*8)):
+            with self.assertRaises(ValidationError):a.MultiSettings(**(base|extra))
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td);fifo=path/"live.pcm";os.mkfifo(fifo)
+            self.assertEqual(a.local_input(path,a.MultiSettings(**base)),fifo)
+            (path/"alias").symlink_to(fifo)
+            with self.assertRaises(ValueError):a.local_input(path,a.MultiSettings(**(base|dict(input_name="alias"))))
+
     def test_payload_hash_and_common_sample_timing(self):
         import hashlib
         from openwiim_lab import multi_wire

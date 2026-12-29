@@ -409,7 +409,10 @@ async function audioLoad(prefer=null){
  audioVolumeSelected();
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;audioOptions();
- $("multiReady").textContent=r.multi_available?"Master V3 available · hardware experimental":"Update Master via System & updates";
+ $("multiReady").textContent=r.v4_available?"Master V4 available · hardware experimental":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
+ if(!r.v4_available)$("multiEngine").value="v3";
+ else if(!$("multiEngine").value)$("multiEngine").value="v4";
+ multiOptions();
  for(const pair of multiPairs)fill($("multi-"+pair),[["","Not used"],...devices.map(d=>[d.ip,d.name+" · "+d.ip])]);
 
  $("audioJoinNote").textContent=r.modern_join_available?"Modern join available for experimental HTTPS devices. No automatic fallback.":"Modern join requires the updated experiment/master-v2 checkout.";
@@ -437,6 +440,12 @@ function audioRender(r){
   const table=el("table"),body=el("tbody"),routing=r.analysis?.routing;
   const rows=[["Sender",r.analysis?.sender?r.analysis.sender.sender_pass?"PASS":"FAIL":"Not analyzed"],
     ["PCM routing",routing?.verified?"All selected payloads verified":"Not verified"]];
+  const input=r.analysis?.sender?.input;
+  if(input){
+    rows.push(["Input",input.source+" · "+(input.complete?"complete":"incomplete")+" · "+input.frames+" frames"]);
+    rows.push(["Input clipping (FL FR C LFE SL SR HL HR)",(input.clipped_samples||[]).join(" / ")]);
+    if(input.error)rows.push(["Input error",input.error]);
+  }
   for(const x of routing?.receivers||[]){
     rows.push([x.pair+" · "+(x.channels||[]).join("/"),x.verified?"PASS · "+x.frames+" frames":"FAIL · "+(x.error||"payload mismatch")]);
     if(x.record_interval_ms)rows.push([x.pair+" record interval (median / max ms)",diagNumber(x.record_interval_ms.median)+" / "+diagNumber(x.record_interval_ms.max)]);
@@ -509,16 +518,38 @@ $("audioForm").onsubmit=e=>{e.preventDefault();run("Starting diagnostic test…"
   if(req.codec!=="pcm"||![44100,48000].includes(req.sample_rate)||req.seconds>120||req.tone_dbfs!==-26||req.renderer!=="precise"||req.pacing!=="absolute"||!req.capture)throw Error("Divide-by-10 marker requires 44.1/48 kHz PCM, precise/absolute, at most 120 seconds, -26 dBFS and PCAP.");
  }
  const headerNote=req.pcm_header==="divide10"?" Experimental wire marker "+(req.sample_rate/10)+"; actual PCM stays "+req.sample_rate+".":"";
- if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume. The test changes temporary group membership."+headerNote))return;
+ if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone and at a comfortable volume. The test changes temporary group membership."+headerNote))return;
  const r=await api("audio-tests/start",req);
  await audioLoad(r.id);
 })};
+function multiOptions(){
+ const v4=$("multiEngine").value==="v4"&&audioSetup?.v4_available;
+ if(!v4)$("multiSource").value="test";
+ $("multiSource").disabled=!v4;
+ $("multiDSP").hidden=!v4;
+ const external=v4&&$("multiSource").value!=="test";
+ $("multiInputLabel").hidden=!external;
+ $("multiPattern").disabled=external;
+ $("multiInputName").required=!!external;
+ $("multiInputNote").textContent=external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):"Test tones; gain and delay are optional in V4.";
+}
+$("multiEngine").onchange=multiOptions;
+$("multiSource").onchange=multiOptions;
 $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…",async()=>{
  if(!audioSetup?.multi_available||!audioSetup?.enabled)throw Error("Enable audio tests and update Master first.");
  const targets=multiPairs.map(pair=>({pair,ip:$("multi-"+pair).value,join_mode:$("multi-join-"+pair).value,header:$("multi-header-"+pair).value})).filter(t=>t.ip);
  if(!targets.length||new Set(targets.map(t=>t.ip)).size!==targets.length)throw Error("Select distinct receivers for at least one pair.");
- if(!confirm("Start a shared-clock PCM test on "+targets.length+" standalone, stopped, owned receiver(s)? Check each volume first."))return;
- const r=await api("audio-tests/start-multi",{targets,seconds:Number($("multiSeconds").value),pattern:$("multiPattern").value,receiver_log:$("multiLogs").checked,confirm:true});
+ const engine=$("multiEngine").value==="v4"?"v4":"v3";
+ if(engine==="v4"&&!audioSetup.v4_available)throw Error("Update Master for V4.");
+ const source=engine==="v4"?$("multiSource").value:"test";
+ const req={targets,seconds:Number($("multiSeconds").value),pattern:$("multiPattern").value,receiver_log:$("multiLogs").checked,confirm:true,engine,source};
+ if(engine==="v4"){
+  req.gain_db=Array.from({length:8},(_,i)=>Number($("multiGain"+i).value));
+  req.delay_ms=Array.from({length:8},(_,i)=>Number($("multiDelay"+i).value));
+  if(source!=="test")req.input_name=$("multiInputName").value.trim();
+ }
+ if(!confirm("Start "+engine.toUpperCase()+" shared-clock PCM on "+targets.length+" standalone owned receiver(s)? Current playback can be replaced. Check volume first; external input may be full scale."))return;
+ const r=await api("audio-tests/start-multi",req);
  await audioLoad(r.id);
 })};
 $("audioStop").onclick=()=>run("Requesting test stop…",async()=>{

@@ -137,7 +137,7 @@
 <section id="audioTests" class="page" hidden>
   <div class="panel">
     <div class="section-title"><h2>Master V2 experiment</h2><span id="audioReady" class="subtle">Checking local setup…</span></div>
-    <p>Run a synthetic stereo tone on one standalone, stopped player. Master V2 checks receiver identity, state and volume; no automatic volume increase. Capture and playback run on this NUC, not the browser.</p>
+    <p>Run a synthetic stereo tone on one standalone player. Master V2 checks receiver identity, state and volume; no automatic volume increase. Capture and playback run on this NUC, not the browser.</p>
     <form id="audioForm">
       <div class="toolbar">
         <label>Receiver<select id="audioDevice" class="device-select" required></select></label>
@@ -171,7 +171,7 @@
     </form>
   </div>
   <div class="panel">
-    <div class="section-title"><h2>Master V3 · 5.1.2 channel routing</h2><span id="multiReady" class="subtle">Checking master…</span></div>
+    <div class="section-title"><h2>Master V4 · 5.1.2 PCM routing</h2><span id="multiReady" class="subtle">Checking master…</span></div>
     <p>One WMRM master, one 48 kHz PCM timeline, separate stereo payload per receiver. Choose up to four standalone receivers. Role 13 is a logical height-pair assignment; no native home theater profile is changed.</p>
     <form id="multiForm">
       <div class="table-wrap"><table><thead><tr><th>Audio channels</th><th>Receiver</th><th>Join API</th><th>PCM header</th></tr></thead><tbody>
@@ -184,7 +184,24 @@
         <label>Pattern<select id="multiPattern"><option value="sequence">Sequential channel IDs (1 s each)</option><option value="continuous">Continuous separate tones</option></select></label>
         <label class="check"><input id="multiLogs" type="checkbox" checked>Collect receiver syslogs</label>
       </div>
-      <p class="subtle">−26 dBFS · 8192-frame queue · absolute pacing · automatic per-receiver capture and payload SHA-256 verification. Check volume manually before joining; physical audio sync is not verified.</p>
+      <div class="toolbar">
+        <label>Engine<select id="multiEngine"><option value="v4">V4 · input + DSP</option><option value="v3">V3 · reference</option></select></label>
+        <label>Input<select id="multiSource"><option value="test">Diagnostic tones</option><option value="raw">Local 8-channel raw PCM</option><option value="media">Local WAV / FLAC</option><option value="live">Live PCM FIFO</option></select></label>
+        <label id="multiInputLabel" hidden>Filename / FIFO<input id="multiInputName" placeholder="live.pcm" maxlength="128"></label>
+      </div>
+      <p class="subtle" id="multiInputNote"></p>
+      <details id="multiDSP"><summary>Individual channel gain and delay</summary>
+      <div class="table-wrap"><table><thead><tr><th>Channel</th><th>Gain (dB)</th><th>Delay (ms)</th></tr></thead><tbody>
+<tr><th>FL</th><td><input id="multiGain0" aria-label="FL gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay0" aria-label="FL delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+<tr><th>FR</th><td><input id="multiGain1" aria-label="FR gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay1" aria-label="FR delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+<tr><th>C</th><td><input id="multiGain2" aria-label="C gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay2" aria-label="C delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+<tr><th>LFE</th><td><input id="multiGain3" aria-label="LFE gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay3" aria-label="LFE delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+<tr><th>SL</th><td><input id="multiGain4" aria-label="SL gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay4" aria-label="SL delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+<tr><th>SR</th><td><input id="multiGain5" aria-label="SR gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay5" aria-label="SR delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+<tr><th>HL</th><td><input id="multiGain6" aria-label="HL gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay6" aria-label="HL delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+<tr><th>HR</th><td><input id="multiGain7" aria-label="HR gain dB" type="number" value="0" min="-60" max="12" step="0.1"></td><td><input id="multiDelay7" aria-label="HR delay ms" type="number" value="0" min="0" max="250" step="0.1"></td></tr>
+      </tbody></table></div></details>
+      <p class="subtle">Test tones −26 dBFS · 8192-frame queue · absolute pacing · automatic per-receiver capture and payload SHA-256 verification. Check volume manually before joining; current playback may be replaced. Physical audio sync is not verified.</p>
       <button id="multiStart" type="submit" class="primary">Start multichannel test</button>
     </form>
   </div>

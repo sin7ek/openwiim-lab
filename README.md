@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.9.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.10.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -604,3 +604,15 @@ and [WiiM Control](https://github.com/tristanreid/wiim-control).
 ### Experimental Master V3 (5.1.2 routing)
 
 Update both the main Lab and the existing `experiment/master-v2` checkout through System & updates. In Audio tests, choose distinct registered devices for FL/FR, C/LFE, SL/SR and optionally HL/HR (logical role 13), their API join mode and their PCM header. Start with two idle receivers and 16 seconds, then add pairs. The eight-channel synthetic test uses one sample timeline and one native WMRM master; no native home-theater profile is written. Each selected pair gets its own PCM payload and capture. The results compare captured PCM SHA-256 to expected bytes, capture timing for common samples, and collect optional receiver logs. Hardware behavior, playback and acoustic sync remain to be tested. Ungroup receivers manually if necessary. Only owned, standalone stopped devices are eligible. No volume write; the synthetic master advertises the lowest observed receiver volume.
+
+
+### Master V4
+Update both Lab main and the experimental master checkout. Audio Tests now
+offers a V4 engine, eight-channel 48 kHz input from local raw/WAV/FLAC or a
+named pipe, and individual gain/delay. Place files or a FIFO in the displayed
+local audio-inputs directory; the service does not fetch remote media or accept
+arbitrary shell commands. Use files with explicit FL FR C LFE SL SR HL HR
+channel order; raw/FIFO must be S16LE. WAV/FLAC require ffmpeg/ffprobe. Sessions
+remain bounded to 120 seconds. Check volume and grouping manually: a confirmed
+join can replace standalone playback. PCAPs may contain the supplied audio.
+V4 remains hardware-experimental; no acoustic calibration claim.

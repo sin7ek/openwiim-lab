@@ -101,6 +101,21 @@ assert.equal(audioRequest.sample_rate,48000);assert.equal(audioRequest.seconds,1
 assert.equal(audioRequest.pcm_header,"divide10");assert(confirmation.includes("4800"));
 ids.audioHeader.value="native";
 ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.audioQueue.value,"2048");assert.equal(ids.audioProbe.checked,false);
+// V4 input and channel DSP form sends structured options, not shell commands.
+let multiRequest=null;
+ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
+ if(path.endsWith("/audio-tests/runs"))return [savedRun];
+ if(path.endsWith("/audio-tests/start-multi")){multiRequest=JSON.parse(options.body);return savedRun;}
+ if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
+ throw Error("Unexpected V4 route "+path);
+}});
+await vm.runInContext("audioLoad()",ctx);
+for(const [id,value] of Object.entries({multiEngine:"v4",multiSource:"live",multiInputName:"live.pcm",multiSeconds:"16",multiPattern:"sequence","multi-front":device.ip,"multi-join-front":"modern","multi-header-front":"divide10",multiGain0:"-3",multiDelay0:"2.5"}))ids[id].value=value;
+ids.multiSource.onchange();
+ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert(multiRequest?.confirm);assert.equal(multiRequest.engine,"v4");assert.equal(multiRequest.source,"live");assert.equal(multiRequest.input_name,"live.pcm");assert.equal(multiRequest.gain_db[0],-3);assert.equal(multiRequest.delay_ms[0],2.5);
+assert(confirmation.includes("Current playback can be replaced"));
 // New maintenance and local text inspection controls.
 let masterHead="d".repeat(40),masterRequest=null;
 ctx.fetch=async(path,opts)=>({ok:true,json:async()=>{

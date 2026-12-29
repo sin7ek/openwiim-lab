@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 — Master V4 input and channel DSP
+
+- V4 diagnostic, raw PCM, local WAV/FLAC and live FIFO modes (bounded 8–120 s).
+- Per-channel gain and delay, complete source and PCAP SHA-256 evidence.
+- Standalone playback status no longer blocks explicit grouping in updated Master.
+- Existing groups are not automatically dissolved; external input may be full scale.
+- V4 transport changes require hardware verification; acoustic sync remains unverified.
+
 ## 0.9.0 — experimental shared-clock multichannel PCM
 
 - Master V3 panel: four independently assigned FL/FR, C/LFE, SL/SR and HL/HR (logical role 13) pairs.
