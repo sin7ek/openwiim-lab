@@ -392,3 +392,17 @@ underruns, acoustic output and inter-receiver alignment remain unverified.
 Next obtain current authorized Mini diagnostics aligned to the test,
 then verify 48 kHz and acoustic output separately before claiming
 modern-device lossless playback. No private captures or IDs committed.
+
+
+### Ultra join diagnosis
+
+An owner Ultra PCM run passed both idle/volume checks and master initialization,
+but the existing ConnectMasterAp:JoinGroupMaster request returned a response
+other than plain `OK`. The sender aborted before any captured native clock/media
+traffic. This is a control-plane failure, not a demonstrated PCM incompatibility.
+Preserve the exact response (bounded to 512 characters) in the private sender
+JSON and escaped sender log before aborting. Do not retry automatically, accept
+unknown JSON replies, change the target's security settings or test audio on an
+unverified group. Confirm the player is still standalone in WiiM Home. The next
+owner test can use the same settings to collect the response; review it for
+private content before sharing. No raw receiver response committed here.
