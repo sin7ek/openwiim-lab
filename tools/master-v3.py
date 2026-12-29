@@ -146,9 +146,11 @@ def run(cfg,work,result,root,prepare_fn=prepare,before_release=None):
     args=SimpleNamespace(codec="pcm",sample_rate=RATE,bitrate=None,pacing="absolute",
           pcm_header="divide10",renderer="precise",sink="discard",queue_probe=True,
           queue_frames=8192,seconds=cfg["seconds"],tone_dbfs=-26,pair="front",master=cfg["master"])
+    if "periodic_bytes" in result:args.periodic_bytes=result["periodic_bytes"]
     tools,exe=v2.build(b,args,work,root,min(volumes),router=True)
     proc=None; thread=None; ready=threading.Event()
     lines=set(); finals={}; points=[]; queues=[]; glitches=0; router_failures=[]
+    telemetry={"input_samples":0,"queue_samples":0,"max_abs_input_residual_ms":0,"max_abs_accepted_sample_residual_ms":0}
     try:
         # Same fixed ports, native instance and clock as V2; one independent socket per receiver.
         cmd=[tools["timeout"],"--foreground",f'{cfg["seconds"]+95}s',
@@ -176,10 +178,19 @@ def run(cfg,work,result,root,prepare_fn=prepare,before_release=None):
                     i,p,meta,pending=map(int,m.groups())
                     finals[i]=dict(pcm_records=p,metadata_records=meta,pending_bytes=pending)
                 pt=v2.parse_input(line,RATE)
-                if pt and len(points)<1000: points.append(pt)
+                if pt:
+                    telemetry["input_samples"]+=1
+                    telemetry["max_abs_input_residual_ms"]=max(telemetry["max_abs_input_residual_ms"],abs(pt["input_residual_ms"]))
+                    if pt["kind"]!="final":
+                        telemetry["max_abs_accepted_sample_residual_ms"]=max(telemetry["max_abs_accepted_sample_residual_ms"],abs(pt["input_residual_ms"]))
+                    if len(points)<1000: points.append(pt)
+                    else: points[-1]=pt
                 q=QUEUE.search(line)
-                if q and len(queues)<1000:
-                    queues.append(dict(zip(("write","frames","queued","empty_events","unserved_frames","max_poll_ns"),map(int,q.groups()))))
+                if q:
+                    item=dict(zip(("write","frames","queued","empty_events","unserved_frames","max_poll_ns"),map(int,q.groups())))
+                    telemetry["queue_samples"]+=1
+                    if len(queues)<1000: queues.append(item)
+                    else: queues[-1]=item
         thread=threading.Thread(target=relay,daemon=True);thread.start()
         if not ready.wait(8) or "MV2_HEADER_INIT OK" not in lines:
             raise RuntimeError("Master init failed; no join")
@@ -238,7 +249,7 @@ def run(cfg,work,result,root,prepare_fn=prepare,before_release=None):
         v2.stop_process(proc)
         if thread: thread.join(timeout=3)
         result.update(markers=sorted(lines),router_failures=router_failures,sender_local_stamp_glitches=glitches,input_timing=points,
-                      virtual_queue_samples=queues,peer_results=[dict(result["routes"][i],**finals.get(i,{}))
+                      virtual_queue_samples=queues,telemetry_summary=telemetry,peer_results=[dict(result["routes"][i],**finals.get(i,{}))
                       for i in range(len(targets))])
         if proc: result.setdefault("exit_code",proc.poll())
         if result.get("join_attempted"): print("Check groups in WiiM Home; ungroup manually if needed.",flush=True)

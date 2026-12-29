@@ -10,8 +10,13 @@
 #include <string.h>
 #include <stdlib.h>
 #include <fcntl.h>
-#include "pcm_router_core.h"
 #include "mv3_config.h"
+#include "pcm_router_core.h"
+#ifdef MV5_PERIOD_BYTES
+#define FIXTURE_BYTES MV5_PERIOD_BYTES
+#else
+#define FIXTURE_BYTES MV3_BYTES
+#endif
 
 #ifndef LAB_MASTER_IP_LE
 #error "compile for a specific master interface"
@@ -81,8 +86,8 @@ static void resolve(void) {
 }
 static unsigned char *load(const char *path) {
     FILE *f=fopen(path,"rb");
-    unsigned char *p=malloc(MV3_BYTES);
-    if (!f || !p || fread(p,1,MV3_BYTES,f)!=MV3_BYTES || fgetc(f)!=EOF)
+    unsigned char *p=malloc(FIXTURE_BYTES);
+    if (!f || !p || fread(p,1,FIXTURE_BYTES,f)!=FIXTURE_BYTES || fgetc(f)!=EOF)
         die("MV3_FAIL fixture\n");
     fclose(f);
     return p;

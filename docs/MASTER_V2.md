@@ -555,3 +555,21 @@ This is stereo LFE mixing, not a discrete subwoofer channel or bass management.
 Apply additional channel gain/delay or a custom row only after checking headroom.
 No resampling or automatic speaker crossover is added. Dense matrices may increase
 CPU usage on the NUC; check queue and capture diagnostics before long live runs.
+
+## V5.0 experimental continuous diagnostic soak
+
+`tools/master-v5.py plan --config CONFIG.json --report PLAN.json` validates
+8–3600 s durations in multiples of eight using the V4.1 matrix and gain.
+`test --run --config CONFIG.json --report RESULT.json` performs a single
+native master session on owned local receivers using the existing firmware
+root and join barrier. Select V5 in Lab 0.11+. Only generated test input and
+zero delays are allowed, because the exact eight-second fixture repeats.
+The native assembly wraps its carrier pointer at the fixture end, but its
+remaining-byte count, absolute pacer and sample positions advance for the
+entire logical duration. Router bounds check the full logical duration,
+then index the period. Per-route expected SHA-256 covers the entire logical
+payload. The guest fixture allocation is about 1.54 MB per carrier/pair
+rather than 691.2 MB per pair for one hour. V3/V4 retain existing limits.
+Host C and synthetic PCAP tests are not hardware validation: run 120 s
+with V5 before trying 3600 s. No permanent external streaming, acoustic
+sync, or reconnect/automatic recovery is promised by this milestone.

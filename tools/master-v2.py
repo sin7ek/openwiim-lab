@@ -373,6 +373,33 @@ def build(base, args, work, root, volume, router=False):
     nop
     lw $gp,16($sp)
 """))
+    # V5 only: one bounded carrier fixture, continuously advancing native time.
+    period = getattr(args, "periodic_bytes", None)
+    if period is not None:
+        total = args.seconds * args.sample_rate * 4
+        if not router or period <= 0 or period % 4096 or total % period:
+            raise ValueError("Invalid periodic carrier")
+        code = asm.read_text()
+        code = base.replace_once(code, "    la $s3,pcm_end\n    subu $s3,$s3,$s2",
+                                 f"    li $s3,{total}")
+        # Limit the write to the remaining bytes before the wrap, even after
+        # a partial native write. Keep v0 and the cumulative remaining count.
+        code = base.replace_once(code, "    movn $s4,$s3,$t0\n",
+            """    movn $s4,$s3,$t0
+    la $t1,pcm_end
+    subu $t1,$t1,$s2
+    sltu $t0,$t1,$s4
+    movn $s4,$t1,$t0
+""")
+        code = base.replace_once(code, "    addu $s2,$s2,$v0\n",
+            """    addu $s2,$s2,$v0
+    la $t1,pcm_end
+    bne $s2,$t1,mv5_no_wrap
+    nop
+    la $s2,pcm_data
+mv5_no_wrap:
+""")
+        asm.write_text(code)
     renderer = work / "renderer.c"
     renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing, args.sink, args.queue_probe, args.queue_frames))
     if not router:
