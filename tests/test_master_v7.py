@@ -1,3 +1,4 @@
+import json
 import importlib.util
 import hashlib
 import shutil
@@ -120,6 +121,21 @@ class V7Tests(unittest.TestCase):
         self.assertEqual(v.capture_command(cfg(source="live",rotation_mode="channels",live_backend="alsa",capture_target="hw:0,0"))[-1],"2")
         self.assertIn("FL,FR",v.capture_command(cfg(source="live",rotation_mode="pairs",live_backend="pipewire",capture_target="sink")))
         self.assertEqual(c["matrix"]["center-sub"][1][2],1)
+
+    def test_explicit_multichannel_monitor(self):
+        c=cfg(source="live",live_backend="pulse-multichannel",capture_target="eight.monitor",max_volume=5)
+        self.assertEqual(c["max_volume"],5)
+        self.assertIn("--channels=8",v.capture_command(c))
+        self.assertIn("--channel-map="+v.PULSE_8_MAP,v.capture_command(c))
+        self.assertIn("--no-remix",v.capture_command(c))
+        for opts in (dict(capture_target="mic"),dict(rotation_mode="pairs"),dict(max_volume=0)):
+            with self.assertRaises(ValueError):
+                cfg(**(dict(source="live",live_backend="pulse-multichannel",capture_target="eight.monitor")|opts))
+        from types import SimpleNamespace
+        with patch.object(v.subprocess,"run",return_value=SimpleNamespace(stdout=json.dumps([dict(name="eight.monitor",channel_map=v.PULSE_8_MAP)]))):
+            v.validate_pulse_layout(c)
+        with patch.object(v.subprocess,"run",return_value=SimpleNamespace(stdout=json.dumps([dict(name="eight.monitor",channel_map="front-left,front-right")]))):
+            with self.assertRaises(ValueError):v.validate_pulse_layout(c)
 
     def test_rotation_boundary_and_order(self):
         for mode,expected in (("pairs",[(0,1),(6,7)]),("channels",[(0,),(1,),(6,),(7,)])):

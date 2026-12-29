@@ -741,3 +741,7 @@ Next: individual channel rotation, longer live soak, then separately
 sweep shorter input lead; calibrate acoustic offset and establish live
 multichannel/HW capture and mixed receiver transport independently.
 No private device identities, audio, packet captures or raw logs committed.
+
+## V7.3: overnight sweep support
+
+V7.3 retains the V7.2 stereo rotation and adds a distinct pulse-multichannel backend: explicit monitor, eight channels, exact FL,FR,C,LFE,SL,SR,aux0,aux1 channel map and no remix. pactl validates the source layout before any join. The paced diagnostic fixture can also generate simultaneous channel tones. An optional max_volume config checks the receiver volume before joining; the Lab can additionally watch volume during the session. No new transport, native Dolby role, or acoustic synchronization claims. The six-run scheduler is on main (openwiim_lab.night_soak); each phase remains bounded to 3600 seconds.

@@ -139,6 +139,8 @@ def run(cfg,work,result,root,prepare_fn=prepare,before_release=None):
         local.bind((cfg["master"],0))
     targets=cfg["targets"]
     volumes=[preflight(t) for t in targets]
+    if any(v>cfg.get("max_volume",100) for v in volumes):
+        raise RuntimeError("Receiver volume exceeds the explicitly requested test limit")
     result["initial_volumes"]=volumes
     result["advertised_master_volume"]=min(volumes)
     bridge=prepare_fn(cfg,work,result)

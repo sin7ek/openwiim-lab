@@ -21,7 +21,10 @@ spec=importlib.util.spec_from_file_location("mv6",Path(__file__).with_name("mast
 v6=importlib.util.module_from_spec(spec);spec.loader.exec_module(v6)
 v3,v2,v4=v6.v3,v6.v2,v6.v4
 RATE,BLOCK=v6.RATE,v6.BLOCK
-VERSION="7.2.0-experimental"
+VERSION="7.3.0-experimental"
+PULSE_MULTICHANNEL_AVAILABLE=True
+SOAK_VOLUME_LIMIT_AVAILABLE=True
+PULSE_8_MAP="front-left,front-right,front-center,lfe,side-left,side-right,aux0,aux1"
 ROTATION_AVAILABLE=True
 ROTATION_SECONDS=(1,2,4,8)
 PAIR_CHANNELS={"front":(0,1),"center-sub":(2,),"surround":(4,5),"height":(6,7)}
@@ -30,7 +33,7 @@ ROTATION_GAIN_DB=-18
 # Capability marker for the Lab UI (both settings must reach the native build).
 LATENCY_SWEEP_AVAILABLE=True
 PREBUFFERS=(1,2,4,8,16,32,64)
-BACKENDS=("fifo","fixture","alsa","pipewire","pulse-monitor")
+BACKENDS=("fifo","fixture","alsa","pipewire","pulse-monitor","pulse-multichannel")
 TARGET=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:,+-]{0,127}\Z")
 
 
@@ -40,6 +43,8 @@ def settings(raw):
     target=raw.pop("capture_target",None)
     blocks=raw.pop("prebuffer_blocks",32)
     queue=raw.pop("native_queue_frames",8192)
+    volume=raw.pop("max_volume",100)
+    if type(volume) is not int or not 1<=volume<=100:raise ValueError("Invalid volume limit")
     if type(blocks) is not int or blocks not in PREBUFFERS:
         raise ValueError("Choose 1, 2, 4, 8, 16, 32 or 64 input prebuffer blocks")
     if type(queue) is not int or queue not in v2.QUEUE_CAPACITIES:
@@ -63,30 +68,36 @@ def settings(raw):
             raise ValueError("Listening rotation requires at least two selected slots")
     if backend!="fifo" and cfg["source"]!="live":
         raise ValueError("Capture backend requires live source")
-    if backend in ("alsa","pipewire","pulse-monitor"):
+    if backend in ("alsa","pipewire","pulse-monitor","pulse-multichannel"):
         if not isinstance(target,str) or not TARGET.fullmatch(target):
             raise ValueError("Explicit local capture target required")
         if backend=="pulse-monitor" and (mode=="off" or not target.endswith(".monitor")):
             raise ValueError("Pulse capture requires stereo rotation and an explicit .monitor source")
+        if backend=="pulse-multichannel" and (mode!="off" or not target.endswith(".monitor")):
+            raise ValueError("Eight-channel Pulse capture requires no rotation and an explicit .monitor source")
     elif target is not None:
         raise ValueError("This backend does not take a target")
     return dict(cfg,live_backend=backend,capture_target=target,prebuffer_blocks=blocks,queue_frames=queue,
-                rotation_mode=mode,rotation_seconds=interval)
+                rotation_mode=mode,rotation_seconds=interval,max_volume=volume)
 
 
 def capture_command(cfg):
     """No shell. Never open the default microphone implicitly."""
     backend=cfg["live_backend"]
     if backend=="fixture":
-        return [sys.executable,"-u",str(Path(__file__).resolve()),"fixture","--seconds",str(cfg["seconds"])]
+        return [sys.executable,"-u",str(Path(__file__).resolve()),"fixture","--seconds",str(cfg["seconds"]),"--pattern",cfg["pattern"]]
     target=cfg["capture_target"]
-    if backend in ("alsa","pipewire","pulse-monitor") and (not isinstance(target,str) or not TARGET.fullmatch(target)):
+    if backend in ("alsa","pipewire","pulse-monitor","pulse-multichannel") and (not isinstance(target,str) or not TARGET.fullmatch(target)):
         raise ValueError("Explicit local capture target required")
     stereo=cfg.get("rotation_mode","off")!="off"
     channels="2" if stereo else "8"
     if backend=="pulse-monitor":
         if not stereo or not target.endswith(".monitor"):raise ValueError("Explicit stereo monitor required")
         return ["parec","--device="+target,"--raw","--format=s16le","--rate=48000","--channels=2"]
+    if backend=="pulse-multichannel":
+        if stereo or not target.endswith(".monitor"):raise ValueError("Explicit eight-channel monitor required")
+        return ["parec","--device="+target,"--raw","--format=s16le","--rate=48000","--channels=8",
+                "--channel-map="+PULSE_8_MAP,"--no-remix"]
     if backend=="alsa":
         return ["arecord","-q","--fatal-errors","-D",target,"-t","raw","-f","S16_LE","-r","48000","-c",channels]
     if backend=="pipewire":
@@ -95,6 +106,16 @@ def capture_command(cfg):
         return ["pw-cat","--record","--target",target,"--rate","48000","--channels",channels,
                 "--format","s16","--channel-map","FL,FR" if stereo else "FL,FR,FC,LFE,SL,SR,TFL,TFR","-"]
     raise ValueError("FIFO does not start a child process")
+
+
+def validate_pulse_layout(cfg):
+    """Refuse a stereo monitor silently upmixed into an eight-channel input."""
+    if cfg["live_backend"]!="pulse-multichannel":return
+    probe=subprocess.run(["pactl","-f","json","list","sources"],capture_output=True,check=True,timeout=10)
+    rows=json.loads(probe.stdout)
+    matches=[row for row in rows if row.get("name")==cfg["capture_target"]]
+    if len(matches)!=1 or matches[0].get("channel_map")!=PULSE_8_MAP:
+        raise ValueError("Eight-channel monitor must expose the exact FL,FR,C,LFE,SL,SR,aux0,aux1 map")
 
 
 def rotation_order(cfg,mode):
@@ -306,13 +327,13 @@ class Source(v6.Source):
             wire_codec="pcm_s16le",clock_correction="off",native_queue_frames=self.cfg["queue_frames"])
 
 
-def fixture(seconds):
+def fixture(seconds,pattern="sequence"):
     """Independent paced process; generates diagnostic signals, not saved music."""
     if type(seconds) is not int or not 8<=seconds<=3600 or seconds%8:
         raise ValueError("Fixture duration must be 8–3600 s in multiples of eight")
     with tempfile.TemporaryDirectory(prefix="v7-fixture-") as directory:
         path=Path(directory)/"eight.pcm"
-        v3.generate(path,8,"sequence");base=path.read_bytes()
+        v3.generate(path,8,pattern);base=path.read_bytes()
     start=time.monotonic()
     for frame in range(0,seconds*RATE,BLOCK):
         index=(frame%(8*RATE))*16
@@ -331,6 +352,7 @@ def main():
     parser.add_argument("action",choices=("plan","test","fixture"))
     parser.add_argument("--config",type=Path)
     parser.add_argument("--seconds",type=int)
+    parser.add_argument("--pattern",choices=("sequence","continuous"),default="sequence")
     parser.add_argument("--input")
     parser.add_argument("--root",type=Path,default=Path.home()/"openwiim-lab/evidence/firmware/arylic-rootfs")
     parser.add_argument("--report",type=Path)
@@ -338,15 +360,16 @@ def main():
     args=parser.parse_args()
     if args.action=="fixture":
         if args.seconds is None:parser.error("Fixture requires --seconds")
-        fixture(args.seconds);return 0
+        fixture(args.seconds,args.pattern);return 0
     if args.config is None or args.config.stat().st_size>32768:parser.error("Required: bounded config JSON")
     cfg=settings(json.loads(args.config.read_text()))
     if args.report and args.report.exists():parser.error("Report already exists")
     result=dict(version=VERSION,settings=cfg,expected_frames=RATE*cfg["seconds"],
         sender_pass=False,receiver_audio_verified=False,receiver_sync_verified=False,join_attempted=False)
     try:
+        validate_pulse_layout(cfg)
         source=Source(cfg,args.input)
-        if cfg["live_backend"] in ("alsa","pipewire","pulse-monitor") and not shutil.which(capture_command(cfg)[0]):
+        if cfg["live_backend"] in ("alsa","pipewire","pulse-monitor","pulse-multichannel") and not shutil.which(capture_command(cfg)[0]):
             raise RuntimeError("Capture tool not installed")
         with tempfile.TemporaryDirectory(prefix="master-v7-") as directory:
             work=Path(directory)
