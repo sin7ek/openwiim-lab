@@ -406,3 +406,15 @@ unknown JSON replies, change the target's security settings or test audio on an
 unverified group. Confirm the player is still standalone in WiiM Home. The next
 owner test can use the same settings to collect the response; review it for
 private content before sharing. No raw receiver response committed here.
+
+
+A [WiiM forum thread](https://forum.wiimhome.com/threads/joingroupmaster-api-call-has-stopped-working.10809/)
+reports the same result on Ultra firmware 5.2.836052 and successful native
+Pro/Mini leader joins using `multiroom:JoinGroup:IP=<master>:uuid=<master UUID>`
+(December 12, 2026). `--join-mode modern` is an explicit opt-in experiment using
+that command and the existing own synthetic callback identity at node+36. The
+default remains the old command, and no retry/fallback, third-party device UUID,
+or relaxation of the idle/volume/ACK checks is introduced. Acceptance by an
+Ultra when the leader is our synthetic master is unconfirmed: further native
+discovery/identity or group negotiation may be required. The report records
+join mode and bounded local response. This does not change codec or timing.
