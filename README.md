@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.3** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.4** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -527,7 +527,7 @@ experiment would replace only those two bytes with `3a 11` (4,410), keeping
 unchanged. This is not a validated protocol specification. Do not set the
 actual input sample rate to 4,410. Test only on one standalone owned device at
 low level, verify PCAP and receiver logs, and reject any unsupported rate or
-framing. The experimental path is implemented as an opt-in temporary sender shim. The owner device still needs live validation.
+framing. The experimental path is implemented as an opt-in temporary sender shim. Subsequent owner captures verified the 4410 marker and receiver-reported 44100 Hz on Ultra (12 s) and Pro (30 s), with zero XRUN or sync-lost lines. Physical playback remains unverified.
 
 
 ### Ultra group join (0.8.1)
@@ -553,22 +553,26 @@ for a clean playback session. Physical output and acoustic sync remain unverifie
 
 Update both checkouts: **System & updates → Master V2: Check/Update**, then
 update the main Lab if necessary. Under Audio tests choose one owned,
-standalone, stopped receiver and PCM → **4410 Hz marker**. The UI sets actual
-input to 44100 Hz, precise absolute pacing, queue 8192, -26 dBFS, at most
-30 seconds and capture on. Keep the receiver volume low (ceiling 35%).
+standalone, stopped receiver and PCM → **Divide by 10 (4410 / 4800 marker)**.
+Choose actual input 44100 or 48000 Hz and duration up to 120 seconds; the
+UI sets precise absolute pacing, queue 8192, -26 dBFS and capture on.
+Update Master V2 first for 48 kHz or longer than 30 seconds. Keep receiver
+volume low (10% recommended for initial trials, ceiling 35%). A volume above
+the ceiling aborts before join, with the observed value and limit in the report.
 Choose Modern join on the Ultra, or the already validated join mode for the
 other player. No fallback or automatic volume write.
 
 The master interposes the common send/write functions in its temporary MIPS
 executable, scoped to native TCP media port 26001 and the nominated receiver.
 It validates observed framing and rewrites exactly offsets 9–10 of the
-4152-byte PCM records (44 AC → 3A 11); 56-byte metadata records, actual PCM,
+4152-byte PCM records (44 AC → 3A 11 at 44.1 kHz; 80 BB → C0 12 at 48 kHz); 56-byte metadata records, actual PCM,
 timestamp fields and source firmware are untouched. Any unexpected observed
 format aborts. A complete capture and matching shim record totals are required
 before the Lab considers the modified marker verified. The receiver log may
 report either the marker or the real input rate; correlation uses both possible
 reported values but calculates timing at the actual input rate. Offline
-Diagnostics can select explicit actual 44100 Hz for these captures. Neither a
+Diagnostics can select explicit actual 44100 or 48000 Hz for these captures. Neither a
 successful header check nor sender timing proves physical output or sync.
-The native interposer and core were tested on host loopback and an owner PCM
-capture; the guest MIPS build and live WiiM behavior remain to be verified.
+The native interposer and core were tested on host loopback for both rates.
+The MIPS build and 4410 marker were verified in owner captures on Ultra and
+Pro. The 4800 marker and 120-second playback require new hardware tests.

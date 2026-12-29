@@ -248,6 +248,17 @@ class WireTests(unittest.TestCase):
         self.assertAlmostEqual(row["encoded_duration_s"],2048/44100,places=6)
         self.assertAlmostEqual(row["standalone_timing_metadata"]["last_residual_ms"],0,places=5)
         self.assertEqual(capture(raw4410,48000)["status"],"not_analyzed")
+        raw4800=bytearray(raw_pcm)
+        for off in (0,4152+56):
+            raw4800[off+9:off+11]=(4800).to_bytes(2,"little")
+        self.assertEqual(capture(raw4800)["status"],"not_analyzed")
+        self.assertEqual(capture(raw4800,44100)["status"],"not_analyzed")
+        r48=capture(raw4800,48000)
+        self.assertEqual((r48["sample_rate"],r48["wire_header_rate"]),(48000,4800))
+        self.assertAlmostEqual(r48["encoded_duration_s"],2048/48000,places=6)
+        self.assertAlmostEqual(r48["standalone_timing_metadata"]["last_residual_ms"],0,places=5)
+        raw4800[11]=1
+        self.assertEqual(capture(raw4800,48000)["status"],"not_analyzed")
         mixed=record(False,0,0,0,0,"pcm")+record(False,1,1024,1024,1021333333)
         row=capture(mixed)
         self.assertEqual(row["media_codec"],"mixed")

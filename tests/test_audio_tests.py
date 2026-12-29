@@ -45,7 +45,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_header_mode_validation_and_wire_proof(self):
         base=dict(ip=D["ip"],codec="pcm",sample_rate=44100,pcm_header="divide10")
-        for bad in ({"capture":False},{"sample_rate":48000},{"codec":"mp3"},{"seconds":31},{"tone_dbfs":-18},{"max_volume":36},{"pacing":"relative"}):
+        for bad in ({"capture":False},{"sample_rate":32000},{"codec":"mp3"},{"seconds":121},{"tone_dbfs":-18},{"max_volume":36},{"pacing":"relative"}):
             with self.assertRaises(ValidationError):a.Settings(**(base|bad))
         settings=a.Settings(**base)
         args=a.make_command(settings,D,"192.168.10.5",Path("/tmp/master.py"),Path("/tmp/root"),Path("/tmp/run"))
@@ -53,12 +53,44 @@ class SettingsTests(unittest.TestCase):
         row=dict(status="analyzed",media_codec="pcm",sample_rate=44100,wire_header_rate=4410,
                  media_records=43,metadata_records=43,media_sample_step_mismatches=0,
                  media_seq_steps={1:42},candidate_codec_sample_frames={"pcm":44032},tcp={"gap_bytes":0})
-        sender=dict(pcm_header="divide10",sender_pass=True,accepted_frames=44100,
+        sender=dict(pcm_header="divide10",sender_pass=True,sample_rate=44100,accepted_frames=44100,
                     pcm_header_result={"pcm_records":43,"metadata_records":43,"pending_bytes":0})
         self.assertTrue(a.verify_pcm_header({"sessions":[row]},sender)["verified"])
         for bad in ({"wire_header_rate":44100},{"media_records":42},{"media_sample_step_mismatches":1},{"media_seq_steps":{2:1}},{"candidate_codec_sample_frames":{"pcm":1024}}):
             self.assertFalse(a.verify_pcm_header({"sessions":[row|bad]},sender)["verified"])
         self.assertFalse(a.verify_pcm_header({"sessions":[row,row]},sender)["verified"])
+        for rate in (44100,48000):
+            long=a.Settings(**(base|{"sample_rate":rate,"seconds":120}))
+            cmd=a.make_command(long,D,"192.168.10.5",Path("/tmp/master.py"),Path("/tmp/root"),Path("/tmp/run"))
+            self.assertEqual(cmd[cmd.index("--sample-rate")+1],str(rate))
+            self.assertEqual(cmd[cmd.index("--seconds")+1],"120")
+            n=rate*120//1024
+            r=row|{"sample_rate":rate,"wire_header_rate":rate//10,
+                   "media_records":n,"media_seq_steps":{1:n-1},"candidate_codec_sample_frames":{"pcm":n*1024}}
+            report=sender|{"sample_rate":rate,"accepted_frames":rate*120,
+                           "pcm_header_result":{"pcm_records":n,"metadata_records":43,"pending_bytes":0}}
+            self.assertTrue(a.verify_pcm_header({"sessions":[r]},report)["verified"])
+            self.assertFalse(a.verify_pcm_header({"sessions":[r|{"wire_header_rate":44100}]},report)["verified"])
+
+    def test_header_extended_capability(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);(p/"tools").mkdir();(p/"research/master-v2").mkdir(parents=True)
+            (p/"research/master-v2/pcm_header_shim.c").touch()
+            runner=a.Runner(p/"runs",p/"mask",True,p,p/"root")
+            runner.script.write_text('"--pcm-header"')
+            self.assertTrue(runner.pcm_header_available())
+            self.assertFalse(runner.pcm_header_extended_available())
+            runner.script.write_text('"--pcm-header"\nPCM_HEADER_RATES = (44100, 48000)\nPCM_HEADER_MAX_SECONDS = 120')
+            self.assertTrue(runner.pcm_header_extended_available())
+
+    def test_volume_preflight_report(self):
+        from openwiim_lab import master_report
+        data={"version":"2.0.0-experimental","settings":{"sample_rate":48000,"codec":"pcm","pcm_header":"divide10"},
+              "join_attempted":False,"preflight_failure":{"code":"volume_limit","volume":36,"limit":35}}
+        summary=master_report.analyze(json.dumps(data).encode())
+        self.assertEqual(summary["expected_wire_rate"],4800)
+        self.assertEqual(summary["preflight_failure"],data["preflight_failure"])
+        self.assertFalse(summary["join_attempted"])
 
     def test_freshness_and_correlation(self):
         r=syslog.analyze(LOG,"plain")

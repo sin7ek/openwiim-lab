@@ -327,9 +327,10 @@ function audioOptions(){
 }
 $("audioHeader").onchange=()=>{
  if($("audioHeader").value==="divide10"){
-  $("audioRate").value="44100";$("audioRenderer").value="precise";$("audioPacing").value="absolute";
+  if(!audioSetup?.pcm_header_extended_available)$("audioRate").value="44100";
+  $("audioRenderer").value="precise";$("audioPacing").value="absolute";
   $("audioQueue").value="8192";$("audioProbe").checked=true;$("audioLevel").value="-26";
-  $("audioSeconds").value=String(Math.min(Number($("audioSeconds").value)||30,30));
+  if(!audioSetup?.pcm_header_extended_available)$("audioSeconds").value=String(Math.min(Number($("audioSeconds").value)||30,30));
   $("audioVolume").value=String(Math.min(Number($("audioVolume").value)||35,35));
   $("audioCapture").checked=true;$("audioLog").checked=true;$("audioFresh").checked=true;
  }
@@ -367,7 +368,8 @@ function audioRender(r){
   for(const [key,value] of [
    ["Sender",sender?sender.sender_pass?"PASS":"FAIL":"Not analyzed"],
    ["Group join API",r.settings?.join_mode||sender?.join_mode||"legacy"],
-   ["Group join acknowledgement",sender?.join_ack_ok===true?"OK":sender?.join_ack_ok===false?"Not acknowledged":"Not recorded"],
+   ["Group join acknowledgement",sender?.join_ack_ok===true?"OK":sender?.join_ack_ok===false?"Not acknowledged":sender?.join_attempted===false?"Not attempted":"Not recorded"],
+   ["Preflight",sender?.preflight_failure?.code==="volume_limit"?"Volume "+sender.preflight_failure.volume+"% exceeds "+sender.preflight_failure.limit+"% — lower manually":"—"],
    ["Completion residual (ms)",diagNumber(sender?.completion_residual_ms)],
    ["Virtual unserved (ms)",diagNumber(sender?.virtual_unserved_ms)],
    ["Sender stamp glitches",diagNumber(sender?.sender_local_stamp_glitches)],
@@ -418,9 +420,10 @@ $("audioForm").onsubmit=e=>{e.preventDefault();run("Starting diagnostic test…"
  if(req.join_mode==="modern"&&!audioSetup?.modern_join_available)throw Error("Update the Master V2 checkout first.");
  if(req.pcm_header==="divide10"){
   if(!audioSetup?.pcm_header_available)throw Error("Update Master V2 first.");
-  if(req.codec!=="pcm"||req.sample_rate!==44100||req.seconds>30||req.tone_dbfs!==-26||req.max_volume>35||req.renderer!=="precise"||req.pacing!=="absolute"||!req.capture)throw Error("4410 marker requires 44.1 kHz PCM, precise/absolute, at most 30 seconds, -26 dBFS, volume <=35% and PCAP.");
+  if((req.sample_rate===48000||req.seconds>30)&&!audioSetup?.pcm_header_extended_available)throw Error("Update Master V2 for 48 kHz or marker tests longer than 30 seconds.");
+  if(req.codec!=="pcm"||![44100,48000].includes(req.sample_rate)||req.seconds>120||req.tone_dbfs!==-26||req.max_volume>35||req.renderer!=="precise"||req.pacing!=="absolute"||!req.capture)throw Error("Divide-by-10 marker requires 44.1/48 kHz PCM, precise/absolute, at most 120 seconds, -26 dBFS, volume <=35% and PCAP.");
  }
- const headerNote=req.pcm_header==="divide10"?" Experimental wire marker 4410; actual PCM stays 44100.":"";
+ const headerNote=req.pcm_header==="divide10"?" Experimental wire marker "+(req.sample_rate/10)+"; actual PCM stays "+req.sample_rate+".":"";
  if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume below "+req.max_volume+"%. The test changes temporary group membership."+headerNote))return;
  const r=await api("audio-tests/start",req);
  await audioLoad(r.id);

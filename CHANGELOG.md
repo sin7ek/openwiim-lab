@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.4 — 2026-12-29
+
+- Extend the opt-in PCM header-only experiment to actual 44.1/48 kHz, corresponding markers 4410/4800, and durations through 120 seconds. Requires updated Master V2 for 48 kHz or runs longer than 30 seconds; safeguards and capture verification retained.
+- Report volume-limit failures and whether the join was attempted directly in the results UI. No automatic volume adjustment.
+- Owner captures show 44.1 kHz marker verification, correct 44.1 kHz receiver renderer and no XRUN/sync-lost lines on Ultra (12 s, Modern join) and Pro (30 s, Legacy join). Physical playback and 48 kHz/120 s await verification.
+
 ## 0.8.3 — 2026-12-29
 
 - Add opt-in 4410 Hz PCM wire-marker experiment with actual 44.1 kHz input, bounded playback, capture required and no device firmware changes. Update Master V2 separately first.

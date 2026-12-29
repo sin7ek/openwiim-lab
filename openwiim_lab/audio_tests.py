@@ -58,10 +58,9 @@ class Settings(BaseModel):
         network.local_ip(self.ip)
         if self.renderer == "legacy" and (self.queue_frames != 2048 or self.queue_probe):
             raise ValueError("Legacy renderer requires 2048 frames and no queue probe.")
-        if self.pcm_header=="divide10" and (self.codec!="pcm" or self.sample_rate!=44100
-                or self.seconds>30 or self.tone_dbfs!=-26 or self.max_volume>35
+        if self.pcm_header=="divide10" and (self.codec!="pcm" or self.tone_dbfs!=-26 or self.max_volume>35
                 or self.renderer!="precise" or self.pacing!="absolute" or not self.capture):
-            raise ValueError("4410 marker requires PCM 44100, precise/absolute, at most 30 s, -26 dBFS, max volume <=35 and PCAP.")
+            raise ValueError("Divide-by-10 marker requires PCM 44100/48000, precise/absolute, at most 120 s, -26 dBFS, max volume <=35 and PCAP.")
         return self
 
 def write_private(path, data):
@@ -230,14 +229,16 @@ def verify_pcm_header(wire,sender):
     r=rows[0]; hdr=sender.get("pcm_header_result") or {}
     frames=r.get("candidate_codec_sample_frames",{}).get("pcm",0)
     accepted=sender.get("accepted_frames")
+    rate=sender.get("sample_rate")
+    marker=rate//10 if rate in (44100,48000) else None
     good=(isinstance(accepted,(int,float)) and 0<=accepted-frames<1024
           and bool(frames) and all(str(k)=="1" for k in r.get("media_seq_steps",{}))
           and sender.get("pcm_header")=="divide10" and sender.get("sender_pass") is True
-          and r.get("media_codec")=="pcm" and r.get("sample_rate")==44100 and r.get("wire_header_rate")==4410
+          and marker is not None and r.get("media_codec")=="pcm" and r.get("sample_rate")==rate and r.get("wire_header_rate")==marker
           and r.get("media_records",0)>0 and r.get("media_records")==hdr.get("pcm_records")
           and r.get("metadata_records")==hdr.get("metadata_records") and hdr.get("pending_bytes")==0
           and r.get("media_sample_step_mismatches")==0 and r.get("tcp",{}).get("gap_bytes")==0)
-    return {"verified":bool(good),"reason":"Captured 4410 marker on every PCM record, counts match shim." if good
+    return {"verified":bool(good),"reason":f"Captured {marker} marker on every PCM record, counts match shim." if good
             else "Header marker, counts, sender result or media continuity did not match."}
 
 class Runner:
@@ -268,6 +269,15 @@ class Runner:
         except OSError:
             return False
 
+    def pcm_header_extended_available(self):
+        try:
+            with self.script.open("rb") as f:
+                script=f.read(262144)
+            return (self.pcm_header_available() and b"PCM_HEADER_RATES = (44100, 48000)" in script
+                    and b"PCM_HEADER_MAX_SECONDS = 120" in script)
+        except OSError:
+            return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
@@ -275,6 +285,7 @@ class Runner:
                 "decoder_mask_available":self.mask.is_file(),
                 "modern_join_available":self.modern_join_available(),
                 "pcm_header_available":self.pcm_header_available(),
+                "pcm_header_extended_available":self.pcm_header_extended_available(),
                 "active":self.active_id if self.task and not self.task.done() else None}
 
     def directory(self,rid):
@@ -316,7 +327,9 @@ class Runner:
         if s.join_mode=="modern" and (device["scheme"]!="https" or not self.modern_join_available()):
             raise ValueError("Modern join requires HTTPS and the updated Master V2 checkout (git pull experiment/master-v2).")
         if s.pcm_header=="divide10" and not self.pcm_header_available():
-            raise ValueError("Update Master V2 before the 4410 marker experiment.")
+            raise ValueError("Update Master V2 before the PCM marker experiment.")
+        if s.pcm_header=="divide10" and (s.sample_rate==48000 or s.seconds>30) and not self.pcm_header_extended_available():
+            raise ValueError("Update Master V2 for 48 kHz or marker tests longer than 30 seconds.")
         if s.capture and not shutil.which("dumpcap"):raise ValueError("Install and configure non-root dumpcap first.")
         self.base.mkdir(mode=0o700,parents=True,exist_ok=True)
         if self.base.is_symlink():raise ValueError("Invalid run directory.")

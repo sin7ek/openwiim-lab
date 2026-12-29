@@ -64,7 +64,7 @@ let audioRequest=null;
 const savedRun={id:"a".repeat(32),status:"completed",stage:"Finished",created:new Date().toISOString(),
  receiver:{name:"Center",ip:device.ip},analysis:{sender:{sender_pass:true,completion_residual_ms:2,virtual_unserved_ms:0},receiver:{last_timestamp:"12-29 01:02:05.000"}},warnings:[],files:["sender.json","evidence.zip"]};
 ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
- if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,rootfs_available:true,capture_tool_available:true,decoder_mask_available:true,modern_join_available:true,pcm_header_available:true,active:null};
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,rootfs_available:true,capture_tool_available:true,decoder_mask_available:true,modern_join_available:true,pcm_header_available:true,pcm_header_extended_available:true,active:null};
  if(path.endsWith("/audio-tests/runs"))return [savedRun];
  if(path.endsWith("/audio-tests/start")){audioRequest=JSON.parse(options.body);return savedRun}
  if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
@@ -80,6 +80,10 @@ assert(confirmation.includes("diagnostic tone"));assert(ids.audioRunStatus.textC
 ids.audioBundle.click();await flush();assert(downloads.at(-1).endsWith(".zip"));
 ids.audioHeader.value="divide10";ids.audioHeader.onchange();ids.audioForm.onsubmit({preventDefault(){}});await flush();
 assert.equal(audioRequest.pcm_header,"divide10");assert.equal(audioRequest.sample_rate,44100);assert(audioRequest.capture);assert(confirmation.includes("4410"));
+ids.audioRate.value="48000";ids.audioSeconds.value="120";
+ids.audioHeader.onchange();ids.audioForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(audioRequest.sample_rate,48000);assert.equal(audioRequest.seconds,120);
+assert.equal(audioRequest.pcm_header,"divide10");assert(confirmation.includes("4800"));
 ids.audioHeader.value="native";
 ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.audioQueue.value,"2048");assert.equal(ids.audioProbe.checked,false);
 // New maintenance and local text inspection controls.
