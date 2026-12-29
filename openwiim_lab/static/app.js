@@ -638,21 +638,22 @@ function multiOptions(){
  }
  $("multiBackendLabel").hidden=!live;
  for(const o of $("multiBackend").options||[])o.disabled=(o.value==="alsa"&&!audioSetup?.alsa_capture_available)||(o.value==="pipewire"&&!audioSetup?.pipewire_capture_available);
- if(!["fifo","fixture","alsa","pipewire","pulse-monitor"].includes($("multiBackend").value))$("multiBackend").value="fifo";
+ if(!["fifo","fixture","alsa","pipewire","pulse-monitor","pulse-multichannel"].includes($("multiBackend").value))$("multiBackend").value="fifo";
  if(( $("multiBackend").value==="alsa"&&!audioSetup?.alsa_capture_available)||( $("multiBackend").value==="pipewire"&&!audioSetup?.pipewire_capture_available))$("multiBackend").value="fifo";
  const canRotate=v7&&audioSetup?.rotation_available&&($("multiSource").value==="media"||live);
  $("multiRotationLabel").hidden=!canRotate;
- if(!canRotate|| (live&&$("multiBackend").value==="fixture"))$("multiRotation").value="off";
+ if(!canRotate|| (live&&["fixture","pulse-multichannel"].includes($("multiBackend").value)))$("multiRotation").value="off";
  const rotating=canRotate&&["pairs","channels"].includes($("multiRotation").value);
  $("multiRotationSecondsLabel").hidden=!rotating;
- for(const o of $("multiBackend").options||[])if(o.value==="pulse-monitor")o.disabled=!rotating||!audioSetup?.pulse_monitor_available;
+ for(const o of $("multiBackend").options||[])if(o.value==="pulse-monitor")o.disabled=!rotating||!audioSetup?.pulse_monitor_available;else if(o.value==="pulse-multichannel")o.disabled=!audioSetup?.pulse_multichannel_available;
+ if(live&&$("multiBackend").value==="pulse-multichannel"&&!audioSetup?.pulse_multichannel_available)$("multiBackend").value="fifo";
  if(live&&$("multiBackend").value==="pulse-monitor"&&(!rotating||!audioSetup?.pulse_monitor_available))$("multiBackend").value="fifo";
  const direct=live&&$("multiBackend").value!=="fifo";
  const capture=direct&&$("multiBackend").value!=="fixture";
  $("multiCaptureLabel").hidden=!capture;
  $("multiCaptureTarget").required=!!capture;
  $("multiInputLabel").hidden=!external||direct;
- $("multiPattern").disabled=external;
+ $("multiPattern").disabled=external&&!(live&&$("multiBackend").value==="fixture");
  $("multiInputName").required=!!external&&!direct;
  $("multiInputNote").textContent=rotating?(
    ($("multiSource").value==="media"?"Local WAV/FLAC in "+audioSetup.input_directory+"; decoded to 48 kHz stereo. Choose a duration within the file.":direct?($("multiBackend").value==="pulse-monitor"?"Play radio/music in a local player and enter its explicit .monitor source (pactl list sources short).":"Explicit stereo local capture target."):"Stereo 48 kHz S16LE FIFO in "+audioSetup.input_directory+"; start writer before join.")+
@@ -690,7 +691,7 @@ $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…
     const slots=req.rotation_mode==="pairs"?targets.length:targets.reduce((n,t)=>n+(t.pair==="center-sub"?1:2),0);
     if(slots<2||req.rotation_seconds>=req.seconds)throw Error("Choose at least two slots and an interval shorter than the run.");
    }
-   if(["alsa","pipewire","pulse-monitor"].includes(req.live_backend))req.capture_target=$("multiCaptureTarget").value.trim();
+   if(["alsa","pipewire","pulse-monitor","pulse-multichannel"].includes(req.live_backend))req.capture_target=$("multiCaptureTarget").value.trim();
   }
   if(source!=="test"&&(!req.live_backend||req.live_backend==="fifo"))req.input_name=$("multiInputName").value.trim();
  }

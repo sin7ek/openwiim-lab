@@ -94,7 +94,8 @@ class MultiSettings(BaseModel):
     matrix: dict | None = None
     prebuffer_blocks: Literal[1,2,4,8,16,32,64]=32
     native_queue_frames: Literal[2048,4096,8192]=8192
-    live_backend: Literal["fifo","fixture","alsa","pipewire","pulse-monitor"]="fifo"
+    max_volume: int=Field(default=100,ge=1,le=100,strict=True)
+    live_backend: Literal["fifo","fixture","alsa","pipewire","pulse-monitor","pulse-multichannel"]="fifo"
     rotation_mode: Literal["off","pairs","channels"]="off"
     rotation_seconds: Literal[1,2,4,8]=2
     capture_target: str|None=None
@@ -121,6 +122,7 @@ class MultiSettings(BaseModel):
             self.matrix=pcm_matrix.validate(self.matrix)
         if self.engine=="v3" and (self.source!="test" or any(self.gain_db) or any(self.delay_ms) or self.matrix is not None):
             raise ValueError("External input, DSP and custom routing require Master V4.")
+        if self.engine!="v7" and self.max_volume!=100:raise ValueError("Volume limit requires V7.")
         if self.engine!="v7" and (self.live_backend!="fifo" or self.capture_target is not None or self.prebuffer_blocks!=32 or self.native_queue_frames!=8192):
             raise ValueError("Live capture backend and adjustable buffers require V7.")
         if self.rotation_mode!="off":
@@ -131,10 +133,12 @@ class MultiSettings(BaseModel):
                 raise ValueError("Choose at least two rotation slots and an interval shorter than the run.")
         if self.live_backend=="pulse-monitor" and (self.rotation_mode=="off" or not (self.capture_target or "").endswith(".monitor")):
             raise ValueError("Choose listening rotation and an explicit local .monitor source.")
+        if self.live_backend=="pulse-multichannel" and (self.rotation_mode!="off" or not (self.capture_target or "").endswith(".monitor")):
+            raise ValueError("Choose an explicit eight-channel monitor without rotation.")
         if self.live_backend!="fifo":
             if self.source!="live" or self.input_name is not None:
                 raise ValueError("Direct capture requires live source without filename.")
-            if self.live_backend in ("alsa","pipewire","pulse-monitor"):
+            if self.live_backend in ("alsa","pipewire","pulse-monitor","pulse-multichannel"):
                 if not self.capture_target or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:,+-]{0,127}",self.capture_target):
                     raise ValueError("Explicit local capture target required.")
             elif self.capture_target is not None:
@@ -509,6 +513,10 @@ class Runner:
                 return b"ROTATION_AVAILABLE=True" in f.read(262144)
         except OSError:return False
 
+    def master_marker(self,marker):
+        try:return marker in (self.master_dir/"tools/master-v7.py").read_bytes()
+        except OSError:return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "multi_available":(self.master_dir/"tools/master-v3.py").is_file() and (self.master_dir/"research/master-v2/pcm_router_shim.c").is_file(),
@@ -519,6 +527,8 @@ class Runner:
                 "v7_available":(self.master_dir/"tools/master-v7.py").is_file() and (self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
                 "latency_sweep_available":self.latency_sweep_available(),
                 "rotation_available":self.rotation_available(),
+                "pulse_multichannel_available":self.master_marker(b"PULSE_MULTICHANNEL_AVAILABLE=True") and bool(shutil.which("parec")) and bool(shutil.which("pactl")),
+                "soak_volume_limit_available":self.master_marker(b"SOAK_VOLUME_LIMIT_AVAILABLE=True"),
                 "pulse_monitor_available":bool(shutil.which("parec")),
                 "alsa_capture_available":bool(shutil.which("arecord")),
                 "pipewire_capture_available":bool(shutil.which("pw-cat")),
@@ -604,7 +614,11 @@ class Runner:
             raise ValueError("Update Master for V7.1 latency sweep.")
         if s.rotation_mode!="off" and not self.rotation_available():
             raise ValueError("Update Master for V7.2 listening rotation.")
-        if s.live_backend in ("alsa","pipewire","pulse-monitor") and not shutil.which({"alsa":"arecord","pipewire":"pw-cat","pulse-monitor":"parec"}[s.live_backend]):
+        if s.max_volume<100 and not self.info()["soak_volume_limit_available"]:
+            raise ValueError("Update Master for the explicit low-volume soak limit.")
+        if s.live_backend=="pulse-multichannel" and not self.info()["pulse_multichannel_available"]:
+            raise ValueError("Update Master and install PulseAudio tools for eight-channel capture.")
+        if s.live_backend in ("alsa","pipewire","pulse-monitor","pulse-multichannel") and not shutil.which({"alsa":"arecord","pipewire":"pw-cat","pulse-monitor":"parec","pulse-multichannel":"parec"}[s.live_backend]):
             raise ValueError("Install the selected local capture tool first.")
         if s.matrix is not None and not self.matrix_available():raise ValueError("Update Master for channel matrix support.")
         input_path=local_input(self.input_dir,s)
@@ -652,6 +666,7 @@ class Runner:
                 config.update(live_backend=s.live_backend,capture_target=s.capture_target,prebuffer_blocks=s.prebuffer_blocks)
                 # Preserve compatibility with V7.0 (implicit 8192).
                 if self.latency_sweep_available():config["native_queue_frames"]=s.native_queue_frames
+                if s.max_volume<100:config["max_volume"]=s.max_volume
                 if s.rotation_mode!="off":
                     config.update(rotation_mode=s.rotation_mode,rotation_seconds=s.rotation_seconds)
             if s.matrix is not None:config["matrix"]=s.matrix
@@ -699,17 +714,25 @@ class Runner:
                              "group":str(data.get("group",""))[:32]}
                         player=await network.command(t["ip"],t["scheme"],"getPlayerStatusEx" if t["scheme"]=="https" else "getPlayerStatus")
                         pd=player.get("data")
-                        if isinstance(pd,dict):out["play_state"]=str(pd.get("status",""))[:32]
+                        if isinstance(pd,dict):
+                            out["play_state"]=str(pd.get("status",""))[:32]
+                            try:out["volume"]=int(pd["vol"])
+                            except (KeyError,ValueError,TypeError):pass
                         path=d/f'capture-{t["pair"]}.pcap'
                         out["capture_bytes"]=path.stat().st_size if path.is_file() else 0
                         return out
-                    for _ in range(65):
-                        await asyncio.sleep(60)
+                    interval=15 if s.max_volume<100 else 60
+                    for _ in range(s.seconds//interval+10):
+                        await asyncio.sleep(interval)
                         if self.sender.returncode is not None:return
                         try:
                             result=await asyncio.gather(*(peer(t) for t in targets),return_exceptions=True)
                             observations.append({"at":iso(),"receivers":[r if isinstance(r,dict) else {"pair":t["pair"],"error":type(r).__name__} for t,r in zip(targets,result)]})
                             write_json(d/"state.json",state)
+                            if s.max_volume<100 and any(not isinstance(r,dict) or not isinstance(r.get("volume"),int) or not 0<=r["volume"]<=s.max_volume for r in result):
+                                warn("Overnight volume guard: over limit or unavailable; stopping playback.")
+                                await interrupt(self.sender)
+                                return
                         except Exception:
                             return
                 poller=asyncio.create_task(observe())

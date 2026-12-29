@@ -758,3 +758,7 @@ Source EOF/stall or peer failure remains fail-closed. Local captures can
 contain the audible source; only share the compact summary ZIP (no raw
 capture payloads). The summary verifies emitted payload bytes, frame count
 and source rotation order. It does not measure acoustic synchrony.
+
+## Overnight buffer sweep (V7.3 / Lab 0.13.3)
+
+See [Night soak](NIGHT_SOAK.md) for a six-hour multi-run benchmark, quiet volume limit, simultaneous local PCM inputs, and a compact combined report.

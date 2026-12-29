@@ -1,0 +1,207 @@
+"""Six bounded V7 runs through the local Lab API; dry-run unless --run."""
+import argparse
+import csv
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import time
+import zipfile
+
+import httpx
+
+from . import audio_tests, pcm_matrix
+
+# One factor at a time, with an end-of-night reference rerun.
+STEPS = (("reference",4,8192),("multi-reference",4,8192),
+         ("input-2",2,8192),("input-1",1,8192),
+         ("renderer-4096",4,4096),("reference-repeat",4,8192))
+ROLES=("front","center-sub","surround","height")
+TERMINAL={"completed","failed","cancelled","interrupted"}
+MAX_VOLUME=5
+
+
+def plan(ips,seconds=3600,radio_monitor=None,multichannel_monitor=None,steps=6):
+    if not 1<=steps<=6:raise ValueError("Choose 1–6 steps")
+    matrix=pcm_matrix.preset("theater")
+    # Keep C only on L, as in the successful individual-rotation reference.
+    matrix["center-sub"][1]=[0]*8
+    targets=[dict(ip=ip,pair=pair,join_mode="modern",header="divide10") for ip,pair in zip(ips,ROLES)]
+    if len(ips)!=4:raise ValueError("Four distinct receivers required")
+    result=[]
+    for i,(label,blocks,queue) in enumerate(STEPS[:steps]):
+        # A known stereo reference is optional. Same eight-channel source for all other comparisons.
+        rotate=i==0 and radio_monitor is not None
+        m=pcm_matrix.validate(matrix)
+        if rotate:
+            m["front"]=pcm_matrix.preset()["front"]  # no LFE in stereo rotation
+        monitor=radio_monitor if rotate else multichannel_monitor
+        backend="pulse-monitor" if rotate else "pulse-multichannel" if monitor else "fixture"
+        # Fixture is generated at -26 dBFS; +8 dB reaches -18 dBFS maximum.
+        # Stereo rotation already applies -18 dB internally; do not apply it twice.
+        gain=0 if rotate else -18 if monitor else 8
+        cfg=audio_tests.MultiSettings(targets=targets,seconds=seconds,pattern="continuous",
+            engine="v7",source="live",receiver_log=True,confirm=True,max_volume=MAX_VOLUME,
+            live_backend=backend,capture_target=monitor,rotation_mode="channels" if rotate else "off",
+            rotation_seconds=1,prebuffer_blocks=blocks,native_queue_frames=queue,
+            matrix=m,gain_db=[gain]*8,delay_ms=[0]*8)
+        result.append(dict(label=label,request=cfg.model_dump(),source_level_note=
+            "-18 dB source trim" if monitor else "diagnostic peak <= -18 dBFS before matrix"))
+    return result
+
+
+class Lab:
+    def __init__(self,password):
+        self.client=httpx.Client(base_url="http://127.0.0.1:23913/api/",auth=("lab",password),
+            trust_env=False,follow_redirects=False,timeout=90)
+    def call(self,path,payload=None):
+        response=self.client.get(path) if payload is None else self.client.post(path,json=payload)
+        if not response.is_success:
+            raise RuntimeError(f"Lab {path}: HTTP {response.status_code}: {response.text[:400]}")
+        return response.json()
+    def close(self):self.client.close()
+
+
+def write_json(path,value):
+    tmp=path.with_suffix(".tmp")
+    with tmp.open("w") as f:json.dump(value,f,indent=2);f.write("\n")
+    os.replace(tmp,path)
+
+
+def summarize(row,label):
+    a=row.get("analysis") or {};s=a.get("sender") or {};r=a.get("routing") or {}
+    q=(s.get("virtual_queue_samples") or [{}])[-1];d=s.get("live_delivery") or {}
+    peers=r.get("receivers") or []
+    return dict(label=label,id=row["id"],status=row["status"],settings=row.get("settings"),
+        sender_pass=s.get("sender_pass"),wire_verified=r.get("verified"),
+        peers=[dict(pair=p.get("pair"),verified=p.get("verified"),frames=p.get("frames"),
+                    interval_ms=p.get("record_interval_ms")) for p in peers],
+        virtual_empty_events=q.get("empty_events"),virtual_unserved_frames=q.get("unserved_frames"),
+        local_clock_glitches=s.get("sender_local_stamp_glitches"),max_read_gap_ms=d.get("max_read_gap_ms"),
+        max_poll_ns=q.get("max_poll_ns"),ring=s.get("ring"),cross_receiver_timing=r.get("cross_receiver_timing"),
+        receiver_logs=a.get("receiver_logs"),warnings=row.get("warnings",[]),
+        limitations="Wire and log evidence only; not acoustic output or DAC timing.")
+
+
+def write_comparison(out,results):
+    fields=("label","id","status","prebuffer_blocks","native_queue_frames","live_backend",
+            "sender_pass","wire_verified","virtual_empty_events","virtual_unserved_frames",
+            "local_clock_glitches","max_read_gap_ms","max_poll_ns","ring_backpressure_events",
+            "all_peers_verified","zero_virtual_starvation")
+    tmp=out/"comparison.tmp"
+    with tmp.open("w",newline="") as f:
+        writer=csv.DictWriter(f,fieldnames=fields);writer.writeheader()
+        for result in results:
+            cfg=result.get("settings") or {}
+            row={k:result.get(k) for k in fields}
+            row.update({k:cfg.get(k) for k in ("prebuffer_blocks","native_queue_frames","live_backend")})
+            row["ring_backpressure_events"]=(result.get("ring") or {}).get("producer_backpressure_events")
+            row["all_peers_verified"]=len(result["peers"])==4 and all(p["verified"] is True for p in result["peers"])
+            row["zero_virtual_starvation"]=result["virtual_unserved_frames"]==0 and result["virtual_empty_events"]==0
+            writer.writerow(row)
+    os.replace(tmp,out/"comparison.csv")
+
+
+def ready(lab,targets,lower=False,wait_seconds=120):
+    # No playback-state gate: a standalone player may report play/idle/stop.
+    # Never ungroup an unrelated group or guess a recovery command.
+    deadline=time.monotonic()+wait_seconds
+    while True:
+        info=lab.call("audio-tests/info")
+        modes=[lab.call("groups",{"ip":t["ip"],"include_saved":False}).get("control_mode") for t in targets]
+        if not info.get("active") and all(m=="ungrouped" for m in modes):break
+        if time.monotonic()>=deadline:raise RuntimeError(f"Not all receivers became standalone: {modes}. Check WiiM Home.")
+        time.sleep(5)
+    for t in targets:
+        p=lab.call("player/state",{"ip":t["ip"]})
+        if p.get("mute")!=0 or type(p.get("volume")) is not int:
+            raise RuntimeError(f'{t["pair"]}: muted or unreadable volume')
+        if p["volume"]>MAX_VOLUME and lower:
+            answer=lab.call("player/control",{"ip":t["ip"],"volume":MAX_VOLUME,"confirm":True})
+            if not answer.get("verified"):raise RuntimeError(f'{t["pair"]}: volume write not verified')
+            p=answer["state"]
+        if not 0<=p["volume"]<=MAX_VOLUME or p.get("mute")!=0:
+            raise RuntimeError(f'{t["pair"]}: set volume <= {MAX_VOLUME}% and unmute first')
+
+
+def run(lab,phases,out,lower=False):
+    info=lab.call("audio-tests/info")
+    for capability in ("enabled","v7_available","latency_sweep_available","soak_volume_limit_available","capture_tool_available","rootfs_available"):
+        if not info.get(capability):raise RuntimeError(f"Lab capability missing: {capability}")
+    if any(p["request"]["live_backend"]=="pulse-multichannel" for p in phases) and not info.get("pulse_multichannel_available"):
+        raise RuntimeError("Update Master and Lab for eight-channel Pulse capture.")
+    if any(p["request"]["live_backend"]=="pulse-monitor" for p in phases) and not info.get("pulse_monitor_available"):
+        raise RuntimeError("Pulse capture unavailable.")
+    dest=Path(info["input_directory"]).parent
+    need=2*1024**3+sum(4*audio_tests.long_capture_kb(p["request"]["seconds"])*1024 for p in phases)
+    if shutil.disk_usage(dest).free<need:raise RuntimeError(f"Need {need/1024**3:.1f} GiB free for bounded full captures.")
+    out.mkdir(mode=0o700,parents=True,exist_ok=False)
+    results=[];active=None
+    write_json(out/"plan.json",phases)
+    try:
+        for i,p in enumerate(phases,1):
+            req=p["request"]
+            ready(lab,req["targets"],lower=lower)
+            print(f"Step {i}/{len(phases)}: {p['label']} · {req['prebuffer_blocks']} blocks · {req['native_queue_frames']} frames",flush=True)
+            row=lab.call("audio-tests/start-multi",req)
+            active=row["id"]
+            if not re.fullmatch(r"[a-f0-9]{32}",active):raise RuntimeError("Invalid run ID")
+            write_json(out/"active.json",{"id":active,"step":i})
+            deadline=time.monotonic()+req["seconds"]+1200
+            while True:
+                row=lab.call("audio-tests/runs/"+active)
+                if row["status"] in TERMINAL and "summary.zip" in row.get("files",[]):break
+                if row["status"]=="interrupted" or time.monotonic()>deadline:
+                    raise RuntimeError("Run interrupted, timed out, or summary missing")
+                time.sleep(10)
+            summary=summarize(row,p["label"])
+            results.append(summary);write_json(out/"results.json",results);write_comparison(out,results)
+            # Copy the small, existing summary only; raw evidence stays in the Lab.
+            source=dest/"audio-tests"/active/"summary.zip"
+            if source.is_file() and not source.is_symlink():shutil.copyfile(source,out/f"{i:02d}-{p['label']}.zip")
+            print(json.dumps({k:summary[k] for k in ("status","wire_verified","virtual_unserved_frames","local_clock_glitches")}),flush=True)
+            active=None;(out/"active.json").unlink(missing_ok=True)
+            if row["status"]!="completed":
+                # Buffer-quality failures are retained when sender completed; don't
+                # continue blind after a failed transfer/lifecycle or safety stop.
+                raise RuntimeError("Incomplete run; stopping sweep. Inspect evidence.")
+        # Allow group expiry after last phase as well; do not change any profile.
+        ready(lab,phases[-1]["request"]["targets"])
+    finally:
+        if active:
+            try:lab.call("audio-tests/runs/"+active+"/stop",{})
+            except Exception as exc:print(f"Stop request failed: {exc}; check UI",flush=True)
+        if results:
+            with zipfile.ZipFile(out/"night-summary.zip","w",zipfile.ZIP_DEFLATED) as z:
+                for p in sorted(out.glob("*.json")):z.write(p,p.name)
+                z.write(out/"comparison.csv","comparison.csv")
+                for p in sorted(out.glob("[0-9][0-9]-*.zip")):z.write(p,p.name)
+        print(f"Results: {out} (raw PCAPs remain in Lab)",flush=True)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    for role in ROLES:parser.add_argument("--"+("center" if role=="center-sub" else role),required=True)
+    parser.add_argument("--seconds",type=int,default=3600,help="Seconds per step; 120 for smoke test")
+    parser.add_argument("--steps",type=int,choices=range(1,7),default=6)
+    parser.add_argument("--radio-monitor",help="Optional stereo monitor for first step")
+    parser.add_argument("--multichannel-monitor",help="Optional explicit eight-channel monitor for other steps")
+    parser.add_argument("--run",action="store_true",help="Actually play test audio")
+    parser.add_argument("--lower-volume",action="store_true",help="Explicitly lower receivers above 5%; never raise or restore")
+    parser.add_argument("--output",type=Path,default=Path.home()/"night-soak-results"/time.strftime("%Y%m%d-%H%M%S"))
+    args=parser.parse_args()
+    phases=plan([args.front,args.center,args.surround,args.height],args.seconds,args.radio_monitor,args.multichannel_monitor,args.steps)
+    if not args.run:
+        print(json.dumps(phases,indent=2));return
+    os.umask(0o077)
+    def stop(signum,frame):raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM,stop)
+    lab=Lab(os.environ.get("OPENWIIM_PASSWORD") or getpass.getpass("OpenWiiM Lab password: "))
+    try:run(lab,phases,args.output,args.lower_volume)
+    finally:lab.close()
+
+
+if __name__=="__main__":main()

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.13.2"></script>
+<script defer src="/static/app.js?v=0.13.3"></script>
 </head>
 <body>
 <div class="shell">
@@ -194,7 +194,7 @@
         <label id="multiNativeQueueLabel" hidden>Virtual renderer queue<select id="multiNativeQueue"><option value="2048">2048 frames · 43 ms</option><option value="4096">4096 frames · 85 ms</option><option value="8192" selected>8192 frames · 171 ms (reference)</option></select></label>
         <label id="multiRotationLabel" hidden>Listening rotation<select id="multiRotation"><option value="off" selected>Off · native 8-channel input</option><option value="pairs">Stereo between receivers</option><option value="channels">Mono between individual channels</option></select></label>
         <label id="multiRotationSecondsLabel" hidden>Switch every<select id="multiRotationSeconds"><option value="1">1 s</option><option value="2" selected>2 s</option><option value="4">4 s</option><option value="8">8 s</option></select></label>
-        <label id="multiBackendLabel">Live source<select id="multiBackend"><option value="fifo">External FIFO</option><option value="fixture">Automatic paced diagnostic</option><option value="alsa">ALSA capture</option><option value="pipewire">PipeWire capture</option><option value="pulse-monitor" disabled>Local player / radio (Pulse monitor)</option></select></label>
+        <label id="multiBackendLabel">Live source<select id="multiBackend"><option value="fifo">External FIFO</option><option value="fixture">Automatic paced diagnostic</option><option value="alsa">ALSA capture</option><option value="pipewire">PipeWire capture</option><option value="pulse-monitor" disabled>Local player / radio (Pulse monitor)</option><option value="pulse-multichannel" disabled>8-channel Pulse monitor</option></select></label>
         <label id="multiCaptureLabel" hidden>Capture target<input id="multiCaptureTarget" placeholder="hw:0,0 / node ID / sink.monitor" maxlength="128"></label>
       </div>
       <p class="subtle" id="multiInputNote"></p>

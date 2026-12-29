@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.3 — Night soak (experimental)
+
+- Local opt-in six-phase overnight buffer sweep, each run retaining its own full PCM wire verification, syslogs and compact summary.
+- Explicit low-volume limit at join and sampled guard during a run; never raises volume or changes saved groups.
+- Eight-channel Pulse monitor input with exact channel map; independent local players can feed different pairs. See [Night soak](NIGHT_SOAK.md).
+
 ## 0.13.2 — Listening rotation (experimental)
 
 - V7.2 routes continuous local WAV/FLAC or live stereo PCM between selected pairs or individual channels at sample-exact 1/2/4/8 s intervals. All peers stay joined and receive continuous PCM (silence when inactive); no repeat/restart at handoff.
