@@ -371,6 +371,7 @@ async function diagInfo(){
  $("diagMask").textContent=info.local_mask_available?"Local reference mask configured; archive integrity checked during decoding.":"No local reference mask. Plain/gzip/TAR logs work; see README to configure encoded-log decoding.";
 }
 
+const multiPairs=["front","center-sub","surround","height"];
 let audioSetup=null,audioCurrent=null,audioTimer=null,audioPolling=false;
 function stopAudioPoll(){if(audioTimer!==null){clearTimeout(audioTimer);audioTimer=null}}
 function audioOptions(){
@@ -408,6 +409,9 @@ async function audioLoad(prefer=null){
  audioVolumeSelected();
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;audioOptions();
+ $("multiReady").textContent=r.multi_available?"Master V3 available · hardware experimental":"Update Master via System & updates";
+ for(const pair of multiPairs)fill($("multi-"+pair),[["","Not used"],...devices.map(d=>[d.ip,d.name+" · "+d.ip])]);
+
  $("audioJoinNote").textContent=r.modern_join_available?"Modern join available for experimental HTTPS devices. No automatic fallback.":"Modern join requires the updated experiment/master-v2 checkout.";
  $("audioReady").textContent=(!r.enabled?"Disabled — set OPENWIIM_AUDIO_TESTS=1 for the non-root lab process":!r.master_available?"Master V2 checkout not found":!r.rootfs_available?"A31 rootfs not found":!r.capture_tool_available?"Master ready · dumpcap not installed": "Master and capture tool found · permissions checked at start")+(r.decoder_mask_available?" · decoder mask ready":" · no decoder mask");
  const rows=await api("audio-tests/runs");
@@ -419,7 +423,7 @@ async function audioLoad(prefer=null){
 function audioRender(r){
  const previousId=audioCurrent?.id;
  audioCurrent=r;
- const logNames=(r?.files||[]).filter(n=>["receiver-decoded.log","sender.log","capture.log"].includes(n));
+ const logNames=(r?.files||[]).filter(n=>["receiver-decoded.log","sender.log","capture.log"].includes(n)||/^(capture|receiver-decoded)-(front|center-sub|surround|height)\.log$/.test(n));
  const selector=$("audioLogFile"),previousFile=selector.value;
  fill(selector,logNames.map(n=>[n,n]));
  if(logNames.includes(previousFile)&&previousId===r?.id)selector.value=previousFile;
@@ -429,7 +433,20 @@ function audioRender(r){
  $("audioResult").textContent=r?pretty(r.analysis):"No run selected.";
  $("audioWarnings").replaceChildren(...(r?.warnings||[]).map(x=>el("p",x)));
  $("audioMetrics").replaceChildren();
- if(r){
+ if(r?.settings?.targets){
+  const table=el("table"),body=el("tbody"),routing=r.analysis?.routing;
+  const rows=[["Sender",r.analysis?.sender?r.analysis.sender.sender_pass?"PASS":"FAIL":"Not analyzed"],
+    ["PCM routing",routing?.verified?"All selected payloads verified":"Not verified"]];
+  for(const x of routing?.receivers||[]){
+    rows.push([x.pair+" · "+(x.channels||[]).join("/"),x.verified?"PASS · "+x.frames+" frames":"FAIL · "+(x.error||"payload mismatch")]);
+    if(x.record_interval_ms)rows.push([x.pair+" record interval (median / max ms)",diagNumber(x.record_interval_ms.median)+" / "+diagNumber(x.record_interval_ms.max)]);
+  }
+  for(const x of routing?.cross_receiver_timing||[])
+    rows.push([x.first+" → "+x.second+" capture offset (median / max ms)",diagNumber(x.capture_delta_ms?.median)+" / "+diagNumber(x.capture_delta_ms?.max)]);
+  rows.push(["Acoustic synchronization","Not measured"]);
+  for(const [key,value] of rows){const tr=el("tr");tr.append(el("th",key),el("td",value));body.append(tr)}
+  table.append(body);$("audioMetrics").append(table);
+ }else if(r){
   const sender=r.analysis?.sender,wire=r.analysis?.wire?.sessions?.[0],rx=r.analysis?.receiver,fresh=r.analysis?.freshness,matched=r.analysis?.correlation;
   const session=matched?.status==="matched log session"?rx?.sessions?.find(x=>x.packet_rate===matched.packet_rate):null;
   const table=el("table"),body=el("tbody");
@@ -494,6 +511,14 @@ $("audioForm").onsubmit=e=>{e.preventDefault();run("Starting diagnostic test…"
  const headerNote=req.pcm_header==="divide10"?" Experimental wire marker "+(req.sample_rate/10)+"; actual PCM stays "+req.sample_rate+".":"";
  if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume. The test changes temporary group membership."+headerNote))return;
  const r=await api("audio-tests/start",req);
+ await audioLoad(r.id);
+})};
+$("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…",async()=>{
+ if(!audioSetup?.multi_available||!audioSetup?.enabled)throw Error("Enable audio tests and update Master first.");
+ const targets=multiPairs.map(pair=>({pair,ip:$("multi-"+pair).value,join_mode:$("multi-join-"+pair).value,header:$("multi-header-"+pair).value})).filter(t=>t.ip);
+ if(!targets.length||new Set(targets.map(t=>t.ip)).size!==targets.length)throw Error("Select distinct receivers for at least one pair.");
+ if(!confirm("Start a shared-clock PCM test on "+targets.length+" standalone, stopped, owned receiver(s)? Check each volume first."))return;
+ const r=await api("audio-tests/start-multi",{targets,seconds:Number($("multiSeconds").value),pattern:$("multiPattern").value,receiver_log:$("multiLogs").checked,confirm:true});
  await audioLoad(r.id);
 })};
 $("audioStop").onclick=()=>run("Requesting test stop…",async()=>{

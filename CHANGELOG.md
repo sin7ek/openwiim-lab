@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 — experimental shared-clock multichannel PCM
+
+- Master V3 panel: four independently assigned FL/FR, C/LFE, SL/SR and HL/HR (logical role 13) pairs.
+- 48 kHz, -26 dBFS, 8–120 s in 8-second multiples, sequential channel identification or continuous tones; independent legacy/modern join and PCM marker per receiver.
+- One capture per receiver, exact expected PCM payload SHA-256 verification and common-sample TCP capture timing, optional per-receiver logs. No native home-theater role writes; acoustic timing remains unverified.
+
+
 ## 0.8.5 — 2026-12-29
 
 - Add actual local volume sliders and mute with readback on Devices, Audio tests and Group explorer, including individual follower controls through the verified leader.

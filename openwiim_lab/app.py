@@ -688,7 +688,7 @@ def create_app(db_path=None):
 
     @app.get("/api/audio-tests/runs/{rid}/logs/{name}")
     async def audio_test_log(rid: str,name: str,q: str = "",limit: int = 250):
-        if name not in maintenance.RUN_LOGS:
+        if name not in maintenance.RUN_LOGS and not (name in audio_tests.FILES and name.startswith(("capture-","receiver-decoded-")) and name.endswith(".log")):
             raise HTTPException(404,"Unknown text log.")
         try:
             path = audio_runner.file(rid,name)
@@ -716,6 +716,19 @@ def create_app(db_path=None):
             d = await research_identity(req.ip)
             try:
                 return await audio_runner.start(req,d)
+            except (ValueError,OSError) as exc:
+                raise HTTPException(400,str(exc)) from exc
+
+    @app.post("/api/audio-tests/start-multi")
+    async def audio_test_multi_start(req: audio_tests.MultiSettings):
+        if not audio_runner.enabled or not req.confirm:
+            raise HTTPException(403,"Enable audio tests and explicitly confirm playback.")
+        async with lock:
+            if audio_runner.task and not audio_runner.task.done():
+                raise HTTPException(409,"An audio test is in progress.")
+            devices=[await research_identity(t.ip) for t in req.targets]
+            try:
+                return await audio_runner.start_multi(req,devices)
             except (ValueError,OSError) as exc:
                 raise HTTPException(400,str(exc)) from exc
 

@@ -203,3 +203,29 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(client.post("/api/audio-tests/start",json={"ip":D["ip"],"seconds":999}).status_code,422)
                 self.assertEqual(client.get("/api/audio-tests/runs").json(),[])
                 self.assertEqual(client.get("/api/audio-tests/runs/nope").status_code,404)
+
+class MultiSettingsTests(unittest.TestCase):
+    def test_multi_configuration(self):
+        target=dict(ip=D["ip"],pair="height",join_mode="modern",header="divide10")
+        self.assertEqual(a.MultiSettings(targets=[target],seconds=16).targets[0].pair,"height")
+        for targets in ([target,target],[target,{**target,"pair":"front"}],
+                        [target,{**target,"ip":"192.168.10.12"}],[{**target,"ip":"8.8.8.8"}]):
+            with self.assertRaises(ValidationError):a.MultiSettings(targets=targets)
+        with self.assertRaises(ValidationError):a.MultiSettings(targets=[target],seconds=30)
+    def test_payload_hash_and_common_sample_timing(self):
+        import hashlib
+        from openwiim_lab import multi_wire
+        pair=dict(ip=D["ip"],pair="height",channels=["HL","HR"],role=13,
+                  wire_rate=4800,expected_sha256=hashlib.sha256(bytes([42])*4096).hexdigest())
+        header=bytearray(56);header[:4]=bytes.fromhex("98badcfe")
+        struct.pack_into("<H",header,4,4152);header[8:12]=bytes.fromhex("22c01200")
+        raw=bytes(header)+bytes([42])*4096
+        f=dict(port=26001,key=(D["ip"],12345,"192.168.10.5",26001),server=[],client=[])
+        with patch.object(multi_wire.master_wire,"session_flows",return_value=([f],2,1)),patch.object(
+                multi_wire.master_wire,"reassemble",return_value=(raw,[len(raw)],[10_000_000],{"gap_bytes":0})):
+            row,ts,md=multi_wire.inspect(b"",pair,"192.168.10.5",1024)
+            self.assertTrue(row["verified"]);self.assertEqual(row["role"],13)
+            row,_,_=multi_wire.inspect(b"",{**pair,"expected_sha256":"0"*64},"192.168.10.5",1024)
+            self.assertFalse(row["verified"])
+        rows=multi_wire.compare({"front":ts,"height":{0:12_000_000}},{"front":{},"height":{}})
+        self.assertEqual(rows[0]["capture_delta_ms"]["median"],2.0)

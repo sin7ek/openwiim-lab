@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.5** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.9.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -600,3 +600,7 @@ Readback confirms membership on the selected leader, not acoustic sync.
 These device controls are tested with simulated API responses, not every
 physical model. Reference: [Arylic HTTP API](https://developer.arylic.com/httpapi/)
 and [WiiM Control](https://github.com/tristanreid/wiim-control).
+
+### Experimental Master V3 (5.1.2 routing)
+
+Update both the main Lab and the existing `experiment/master-v2` checkout through System & updates. In Audio tests, choose distinct registered devices for FL/FR, C/LFE, SL/SR and optionally HL/HR (logical role 13), their API join mode and their PCM header. Start with two idle receivers and 16 seconds, then add pairs. The eight-channel synthetic test uses one sample timeline and one native WMRM master; no native home-theater profile is written. Each selected pair gets its own PCM payload and capture. The results compare captured PCM SHA-256 to expected bytes, capture timing for common samples, and collect optional receiver logs. Hardware behavior, playback and acoustic sync remain to be tested. Ungroup receivers manually if necessary. Only owned, standalone stopped devices are eligible. No volume write; the synthetic master advertises the lowest observed receiver volume.

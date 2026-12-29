@@ -171,6 +171,24 @@
     </form>
   </div>
   <div class="panel">
+    <div class="section-title"><h2>Master V3 · 5.1.2 channel routing</h2><span id="multiReady" class="subtle">Checking master…</span></div>
+    <p>One WMRM master, one 48 kHz PCM timeline, separate stereo payload per receiver. Choose up to four standalone receivers. Role 13 is a logical height-pair assignment; no native home theater profile is changed.</p>
+    <form id="multiForm">
+      <div class="table-wrap"><table><thead><tr><th>Audio channels</th><th>Receiver</th><th>Join API</th><th>PCM header</th></tr></thead><tbody>
+        <tr><th>FL / FR</th><td><select id="multi-front" aria-label="FL / FR receiver"><option value="">Not used</option></select></td><td><select id="multi-join-front" aria-label="FL / FR join"><option value="modern">Modern</option><option value="legacy">Legacy</option></select></td><td><select id="multi-header-front" aria-label="FL / FR PCM marker"><option value="divide10">4800 (48 kHz PCM)</option><option value="native">48000 (native)</option></select></td></tr>
+        <tr><th>C / LFE · 3</th><td><select id="multi-center-sub" aria-label="C / LFE · 3 receiver"><option value="">Not used</option></select></td><td><select id="multi-join-center-sub" aria-label="C / LFE · 3 join"><option value="modern">Modern</option><option value="legacy">Legacy</option></select></td><td><select id="multi-header-center-sub" aria-label="C / LFE · 3 PCM marker"><option value="divide10">4800 (48 kHz PCM)</option><option value="native">48000 (native)</option></select></td></tr>
+        <tr><th>SL / SR · 10</th><td><select id="multi-surround" aria-label="SL / SR · 10 receiver"><option value="">Not used</option></select></td><td><select id="multi-join-surround" aria-label="SL / SR · 10 join"><option value="modern">Modern</option><option value="legacy">Legacy</option></select></td><td><select id="multi-header-surround" aria-label="SL / SR · 10 PCM marker"><option value="divide10">4800 (48 kHz PCM)</option><option value="native">48000 (native)</option></select></td></tr>
+        <tr><th>HL / HR · 13</th><td><select id="multi-height" aria-label="HL / HR · 13 receiver"><option value="">Not used</option></select></td><td><select id="multi-join-height" aria-label="HL / HR · 13 join"><option value="modern">Modern</option><option value="legacy">Legacy</option></select></td><td><select id="multi-header-height" aria-label="HL / HR · 13 PCM marker"><option value="divide10">4800 (48 kHz PCM)</option><option value="native">48000 (native)</option></select></td></tr>
+      </tbody></table></div>
+      <div class="toolbar"><label>Duration<select id="multiSeconds"><option value="8">8 s</option><option value="16" selected>16 s</option><option value="32">32 s</option><option value="64">64 s</option><option value="120">120 s</option></select></label>
+        <label>Pattern<select id="multiPattern"><option value="sequence">Sequential channel IDs (1 s each)</option><option value="continuous">Continuous separate tones</option></select></label>
+        <label class="check"><input id="multiLogs" type="checkbox" checked>Collect receiver syslogs</label>
+      </div>
+      <p class="subtle">−26 dBFS · 8192-frame queue · absolute pacing · automatic per-receiver capture and payload SHA-256 verification. Check volume manually before joining; physical audio sync is not verified.</p>
+      <button id="multiStart" type="submit" class="primary">Start multichannel test</button>
+    </form>
+  </div>
+  <div class="panel">
     <div class="section-title"><h2>Test run</h2><button id="audioBundle">Download evidence ZIP</button></div>
     <div class="toolbar"><label>Saved run<select id="audioRunSelect"></select></label><span id="audioRunStatus" role="status" class="subtle">No run selected.</span></div>
     <div id="audioWarnings" class="group-warnings"></div>

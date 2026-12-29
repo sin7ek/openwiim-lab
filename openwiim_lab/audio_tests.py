@@ -20,10 +20,13 @@ import zipfile
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import network, syslog, master_wire, master_report
+from . import network, syslog, master_wire, master_report, multi_wire
 
 FILES = {"state.json","sender.json","sender.log","capture.pcap",
          "capture.log","receiver.log","receiver-decoded.log","analysis.json","evidence.zip"}
+PAIRS=("front","center-sub","surround","height")
+FILES |= {"config.json"} | {f"{kind}-{pair}{ext}" for pair in PAIRS
+    for kind,ext in (("capture",".pcap"),("capture",".log"),("receiver",".log"),("receiver-decoded",".log"))}
 ID = re.compile(r"[a-f0-9]{32}")
 CAPTURE_MAX_KB = 60000
 OUTPUT_LIMIT = 2_000_000
@@ -61,6 +64,28 @@ class Settings(BaseModel):
         if self.pcm_header=="divide10" and (self.codec!="pcm" or self.tone_dbfs!=-26
                 or self.renderer!="precise" or self.pacing!="absolute" or not self.capture):
             raise ValueError("Divide-by-10 marker requires PCM 44100/48000, precise/absolute, at most 120 s, -26 dBFS and PCAP.")
+        return self
+
+class MultiTarget(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    ip: str
+    pair: Literal["front","center-sub","surround","height"]
+    join_mode: Literal["legacy","modern"]="modern"
+    header: Literal["native","divide10"]="divide10"
+
+class MultiSettings(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    targets: list[MultiTarget]=Field(min_length=1,max_length=4)
+    seconds: Literal[8,16,24,32,40,48,56,64,72,80,88,96,104,112,120]=16
+    pattern: Literal["sequence","continuous"]="sequence"
+    receiver_log: bool=True
+    confirm: bool=False
+
+    @model_validator(mode="after")
+    def unique_targets(self):
+        for t in self.targets: network.local_ip(t.ip)
+        if len({t.ip for t in self.targets})!=len(self.targets) or len({t.pair for t in self.targets})!=len(self.targets):
+            raise ValueError("Choose distinct IP addresses and pairs.")
         return self
 
 def write_private(path, data):
@@ -253,6 +278,7 @@ class Runner:
         self.active_id=None
         self.sender=None
         self.cap_proc=None
+        self.multi_caps=[]
         self.cancel_requested=False
 
     def modern_join_available(self):
@@ -287,6 +313,7 @@ class Runner:
 
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
+                "multi_available":(self.master_dir/"tools/master-v3.py").is_file() and (self.master_dir/"research/master-v2/pcm_router_shim.c").is_file(),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
                 "capture_tool_available":bool(shutil.which("dumpcap")),
                 "decoder_mask_available":self.mask.is_file(),
@@ -353,6 +380,145 @@ class Runner:
         self.task=asyncio.create_task(self.run(s,device,directory,state))
         return state
 
+    async def start_multi(self,s,devices):
+        if not self.enabled or not s.confirm: raise ValueError("Explicit local playback confirmation required.")
+        if self.task and not self.task.done(): raise ValueError("An audio test is already running.")
+        if not self.info()["multi_available"] or not self.info()["rootfs_available"]:
+            raise ValueError("Update the experiment/master-v2 checkout and configure A31 rootfs.")
+        if not shutil.which("dumpcap"): raise ValueError("Non-root dumpcap required.")
+        targets=[]
+        for t,device in zip(s.targets,devices):
+            if device["ip"]!=t.ip or not device.get("name") or device["scheme"] not in ("http","https"):
+                raise ValueError("Unexpected receiver identity.")
+            if t.join_mode=="modern" and device["scheme"]!="https": raise ValueError("Modern join needs HTTPS.")
+            targets.append(dict(t.model_dump(), name=device["name"], scheme=device["scheme"]))
+        self.base.mkdir(mode=0o700,parents=True,exist_ok=True)
+        if shutil.disk_usage(self.base).free<1024**3: raise ValueError("At least 1 GiB free is required.")
+        rid=uuid.uuid4().hex;d=self.base/rid;d.mkdir(mode=0o700)
+        state={"id":rid,"status":"queued","stage":"Queued","created":iso(),"started":None,"finished":None,
+               "receiver":{"name":"Multichannel · "+", ".join(t["name"] for t in targets)},
+               "settings":s.model_dump(exclude={"confirm"}),"warnings":[],"analysis":{}}
+        write_json(d/"state.json",state)
+        self.active_id=rid;self.cancel_requested=False
+        self.task=asyncio.create_task(self.run_multi(s,targets,devices,d,state))
+        return state
+
+    async def run_multi(self,s,targets,devices,d,state):
+        state.update(status="running",started=iso())
+        caps=[];tasks=[];sender_started=False;before={}
+        def stage(label):
+            state["stage"]=label;write_json(d/"state.json",state)
+        def warn(msg):
+            state["warnings"].append(msg);write_json(d/"state.json",state)
+        def check():
+            if self.cancel_requested:raise asyncio.CancelledError
+        async def spawn(args,name):
+            proc=await asyncio.create_subprocess_exec(*args,stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,start_new_session=True)
+            tasks.append(asyncio.create_task(drain(proc,d/name)))
+            return proc
+        try:
+            stage("Resolving all local routes")
+            routes=await asyncio.gather(*(get_route(t["ip"]) for t in targets))
+            if len({r[0] for r in routes})!=1: raise ValueError("All receivers must use the same local master IP.")
+            master=routes[0][0]
+            write_json(d/"config.json",dict(master=master,seconds=s.seconds,pattern=s.pattern,targets=targets))
+            if s.receiver_log:
+                stage("Reading pre-test archive fingerprints")
+                for t in targets:
+                    check()
+                    try:before[t["pair"]]=hashlib.sha256(await syslog.fetch_archive(t["ip"],t["scheme"])).hexdigest()
+                    except Exception:warn(t["pair"]+": pre-test archive unavailable.")
+            stage("Starting per-receiver captures")
+            for t,(_,interface) in zip(targets,routes):
+                check();pair=t["pair"]
+                path=d/f"capture-{pair}.pcap"
+                p=await spawn(capture_command(shutil.which("dumpcap"),interface,master,t["ip"],s.seconds,path),f"capture-{pair}.log")
+                caps.append(p);self.multi_caps=caps
+                for _ in range(60):
+                    check()
+                    if p.returncode is not None:break
+                    if path.is_file() and path.stat().st_size>=24: break
+                    await asyncio.sleep(.1)
+                if p.returncode is not None or not path.is_file() or path.stat().st_size<24:
+                    raise RuntimeError(pair+": capture did not start; no audio sent.")
+            check()
+            if any(p.returncode is not None for p in caps):raise RuntimeError("Capture stopped before playback.")
+            stage("Running shared-clock multichannel PCM")
+            state["sender_started"]=iso();write_json(d/"state.json",state)
+            self.sender=await spawn([sys.executable,"-u",str(self.master_dir/"tools/master-v3.py"),"test","--run",
+              "--root",str(self.root),"--config",str(d/"config.json"),"--report",str(d/"sender.json")],"sender.log")
+            sender_started=True
+            if self.cancel_requested:await interrupt(self.sender)
+            try:await asyncio.wait_for(self.sender.wait(),s.seconds+260)
+            except asyncio.TimeoutError:
+                await interrupt(self.sender);warn("Master test timed out.")
+            state["sender_exit_code"]=self.sender.returncode
+            stage("Finishing captures")
+            if not self.cancel_requested:await asyncio.sleep(2)
+            await asyncio.gather(*(interrupt(p) for p in caps))
+            check()
+            stage("Verifying PCM routing and shared clock")
+            report=json.loads(syslog.read_bounded(d/"sender.json",master_report.MAX_INPUT))
+            state["analysis"]["sender"]=report
+            rows=[];timings={};metadata={}
+            for t in report.get("routes",[]):
+                check();pair=t["pair"]
+                try:
+                    blob=syslog.read_bounded(d/f"capture-{pair}.pcap",master_wire.MAX_CAPTURE)
+                    row,ts,md=await asyncio.to_thread(multi_wire.inspect,blob,t,master,report["expected_frames"])
+                    timings[pair]=ts;metadata[pair]=md;rows.append(row)
+                    del blob
+                except (ValueError,OSError) as exc:rows.append(dict(pair=pair,verified=False,error=str(exc)))
+            state["analysis"]["routing"]={"receivers":rows,"cross_receiver_timing":multi_wire.compare(timings,metadata),
+                "verified":len(rows)==len(targets) and all(r["verified"] for r in rows),
+                "limitations":"Exact transmitted PCM bytes; not acoustic output or DAC sync."}
+            if s.receiver_log:
+                stage("Collecting and decoding receiver syslogs")
+                diagnostics={}
+                for t,device in zip(targets,devices):
+                    check();pair=t["pair"]
+                    try:
+                        fresh=await network.identify(t["ip"])
+                        if not fresh or str(fresh.get("uuid","")).lower()!=str(device.get("uuid","")).lower():
+                            raise ValueError("Receiver identity changed or unavailable")
+                        await fresh_request(fresh);await asyncio.sleep(3)
+                        raw=await syslog.fetch_archive(t["ip"],t["scheme"])
+                        write_private(d/f"receiver-{pair}.log",raw)
+                        log,kind=await asyncio.to_thread(syslog.decode,raw,self.mask)
+                        write_private(d/f"receiver-decoded-{pair}.log",log)
+                        r=await asyncio.to_thread(syslog.analyze,log,kind)
+                        unchanged=hashlib.sha256(raw).hexdigest()==before[pair] if pair in before else None
+                        diagnostics[pair]={"receiver":r,"freshness":freshness(r,state["sender_started"],unchanged)}
+                    except Exception as exc:warn(pair+": receiver diagnostics unavailable: "+str(exc)[:150])
+                state["analysis"]["receiver_logs"]=diagnostics
+            state["status"]="completed" if report.get("sender_pass") and state["sender_exit_code"]==0 and state["analysis"]["routing"]["verified"] else "failed"
+        except asyncio.CancelledError:state["status"]="cancelled"
+        except Exception as exc:
+            state["status"]="failed";warn(str(exc)[:300] or type(exc).__name__)
+        finally:
+            await interrupt(self.sender)
+            await asyncio.gather(*(interrupt(p) for p in caps))
+            for task in tasks:
+                try:await asyncio.wait_for(task,5)
+                except (Exception,asyncio.CancelledError):task.cancel()
+            self.sender=None;self.multi_caps=[]
+            if self.cancel_requested:state["status"]="cancelled"
+            if sender_started:state["warnings"].append("Check every receiver group in WiiM Home; ungroup manually if needed.")
+            state.update(finished=iso(),stage="Finished")
+            write_json(d/"analysis.json",state["analysis"]);write_json(d/"state.json",state)
+            try:
+                with (d/"evidence.zip.tmp").open("xb") as f:
+                    os.fchmod(f.fileno(),0o600)
+                    with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_STORED) as z:
+                        for name in sorted(FILES-{"evidence.zip"}):
+                            path=d/name
+                            if path.is_file() and not path.is_symlink():z.write(path,name)
+                os.replace(d/"evidence.zip.tmp",d/"evidence.zip")
+            except OSError:
+                (d/"evidence.zip.tmp").unlink(missing_ok=True)
+                warn("Evidence ZIP failed; individual files remain.")
+
     async def stop(self,rid=None):
         if rid and rid!=self.active_id:raise ValueError("Run is not active.")
         if not self.task or self.task.done():return
@@ -361,6 +527,8 @@ class Runner:
         # If still in preflight/capture initialization, the run checks this flag.
         if self.cap_proc and self.sender is None:
             await interrupt(self.cap_proc)
+        if self.sender is None:
+            await asyncio.gather(*(interrupt(p) for p in self.multi_caps))
 
     async def close(self):
         await self.stop()

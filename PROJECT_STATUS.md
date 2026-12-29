@@ -91,3 +91,7 @@
 - Device volume/mute and ordinary live grouping use fixed, identity-checked local API requests with readback. No tests may run concurrently with control writes.
 - Modern join and 4410 marker verified on owner Mini (30 seconds); 48 kHz / 120 s and acoustic continuity remain pending.
 - No default diagnostic volume ceiling; set listening level manually or use the new receiver slider before starting.
+
+### Experimental multi-pair master (0.9.0)
+
+One A31 instance, per-peer PCM fixture substitution, 48 kHz shared timeline, logical height pair 13. Offline verification only until live hardware run. Per-receiver capture and SHA-256 checks separate payload correctness from shared-clock and physical sync claims. No native profile change or automatic group cleanup.
