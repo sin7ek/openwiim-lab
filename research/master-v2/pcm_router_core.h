@@ -24,14 +24,19 @@ static int mv3_transform(struct mv3_state *s, const unsigned char *in,
         if (s->h.size==4152 && p>=56) {
             size_t off=(size_t)s->sample*4+p-56;
             if (off>=payload_size) return MV3_OUT_OF_RANGE;
+            size_t carrier_off=off;
 #ifdef MV5_PERIOD_BYTES
-            off %= MV5_PERIOD_BYTES;
+            carrier_off %= MV5_PERIOD_BYTES;
 #endif
-            if (b!=carrier[off]) {
-                s->bad_byte=b; s->expected_byte=carrier[off];
+            if (b!=carrier[carrier_off]) {
+                s->bad_byte=b; s->expected_byte=carrier[carrier_off];
                 return MV3_BAD_CARRIER;
             }
-            v=pair[off];
+#ifdef MV6_RING_BYTES
+            v=pair[off % MV6_RING_BYTES];
+#else
+            v=pair[carrier_off];
+#endif
         }
         unsigned char tmp;
         if (mv2_header_transform(&s->h,in+i,&tmp,1)) {

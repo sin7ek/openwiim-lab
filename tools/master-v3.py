@@ -160,6 +160,11 @@ def run(cfg,work,result,root,prepare_fn=prepare,before_release=None):
              "--ro-bind",str(bridge),"/pcm-bridge","--proc","/proc","--dev","/dev",
              "--tmpfs","/tmp","--dir","/var/run","--","/qemu-mipsel","-L","/guest",
              "-E","LD_LIBRARY_PATH=/overlay:/guest/system/workdir/lib:/guest/lib","/probe"]
+        if result.get("ring_bytes"):
+            # Only the ACK directory is writable within the guest. The
+            # firmware, carrier, ring and producer watermark remain read-only.
+            i=cmd.index("--proc")
+            cmd[i:i]=["--bind",str(work/"acks"),"/pcm-acks"]
         proc=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",
                               bufsize=1,start_new_session=True)
         def relay():

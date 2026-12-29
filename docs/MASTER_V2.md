@@ -573,3 +573,43 @@ rather than 691.2 MB per pair for one hour. V3/V4 retain existing limits.
 Host C and synthetic PCAP tests are not hardware validation: run 120 s
 with V5 before trying 3600 s. No permanent external streaming, acoustic
 sync, or reconnect/automatic recovery is promised by this milestone.
+
+## V6.0 experimental bounded live PCM
+
+V6 retains V5's native timeline and 8-second carrier, but never repeats the
+actual payload by assumption. A host producer accepts eight-channel 48 kHz
+S16LE (FL FR C LFE SL SR HL HR) from a local raw file, WAV/FLAC, named FIFO or
+CLI stdin. The documented matrix, gain and delay are applied block-by-block.
+An eight-second circular file per stereo pair is populated before a common
+sparse-size ready watermark advances. Each guest ACK advances only after a
+complete native PCM record is accepted by TCP. The slowest peer bounds
+producer progress, and a short underrun fails closed instead of replaying
+stale data or inventing silence. The firmware and ring are read-only to the
+guest; only private ACK files can be written. The host checks complete input,
+per-peer final ACK and SHA-256; Lab independently hashes the capture.
+
+Select V6 in Lab 0.12.0. First run 120 s generated diagnostic with the
+previously verified modern join/header/matrix, then test a genuine live FIFO.
+Use the local audio-inputs directory displayed by Lab:
+
+```bash
+mkdir -p ~/openwiim-lab/data/audio-inputs
+mkfifo -m 600 ~/openwiim-lab/data/audio-inputs/v6-live.pcm
+cd ~/openwiim-master-v2
+python3 tools/master-v6-feed.py --fifo ~/openwiim-lab/data/audio-inputs/v6-live.pcm --seconds 120
+```
+
+The writer waits up to 180 seconds for V6 to open the FIFO. In Lab choose
+Live PCM FIFO, filename v6-live.pcm, 120 s, same four peers and known working
+routing. The fixture changes amplitude per cycle and is paced from a
+separate process; it exercises net-new source frames and ring wraps. It is
+not an HDMI capture or actual film. For real multichannel capture validate
+the input order, sample rate and source clock first. Stop the writer after
+a failed test. Use the compact summary ZIP. V5 remains the proven
+diagnostic baseline. The 8192-frame native virtual queue is unchanged;
+the 8-second ring is a capacity, not a mandated eight-second playback
+latency. Current startup prebuffer is at least 32768 input frames.
+A source clock different from the WMRM clock may eventually cause
+backpressure or shortage. No ASRC, continuous recovery, indefinite
+session, or acoustic synchronization is provided. Host tests do not
+validate MIPS guest ABI or real receiver playback.

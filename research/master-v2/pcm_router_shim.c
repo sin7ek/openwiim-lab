@@ -33,9 +33,12 @@ struct connection {
     struct mv3_state stream;
     unsigned char input[LIMIT], output[LIMIT];
     unsigned char *pair;
-#ifdef MV4_LIVE
+#if defined(MV4_LIVE) || defined(MV6_RING_BYTES)
     int pair_fd, ready_fd;
     size_t available;
+#endif
+#ifdef MV6_RING_BYTES
+    int ack_fd;
 #endif
     volatile int busy;
     int selected_fd;
@@ -97,7 +100,16 @@ void mv2_header_init(void) {
     carrier=load("/pcm-bridge/carrier.pcm");
     for (unsigned i=0;i<MV3_COUNT;i++) {
         peers[i].selected_fd=-1;
-#ifdef MV4_LIVE
+#ifdef MV6_RING_BYTES
+        char ack[64];
+        snprintf(ack,sizeof(ack),"/pcm-acks/%u",i);
+        peers[i].pair=malloc(MV6_RING_BYTES);
+        peers[i].pair_fd=open(mv3_config[i].path,O_RDONLY);
+        peers[i].ready_fd=open("/pcm-bridge/ready",O_RDONLY);
+        peers[i].ack_fd=open(ack,O_WRONLY);
+        if(!peers[i].pair || peers[i].pair_fd<0 || peers[i].ready_fd<0 || peers[i].ack_fd<0)
+            die("MV3_FAIL ring input open\n");
+#elif defined(MV4_LIVE)
         peers[i].pair=malloc(MV3_BYTES);
         peers[i].pair_fd=open(mv3_config[i].path,O_RDONLY);
         peers[i].ready_fd=open("/pcm-bridge/ready",O_RDONLY);
@@ -173,15 +185,32 @@ static void transform_failure(struct connection *c,const struct mv3_state *s,int
  * a sparse readiness file. One reader per peer, under its socket lock.
  * No growing-file mmap and no cross-ABI synchronization objects. */
 static size_t available(struct connection *c) {
-#ifdef MV4_LIVE
+#if defined(MV4_LIVE) || defined(MV6_RING_BYTES)
     off_t ready=lseek(c->ready_fd,0,SEEK_END);
     if(ready<0 || (size_t)ready<c->available || (size_t)ready>MV3_BYTES || ready%4096)
         die("MV3_FAIL invalid live watermark\n");
+#ifdef MV6_RING_BYTES
+    /* Producer cannot lap complete-record ACK, even during preview/send/commit. */
+    size_t committed=(size_t)c->stream.h.pcm*4096u;
+    if((size_t)ready<committed || (size_t)ready-committed>MV6_RING_BYTES)
+        die("MV3_FAIL ring overwrite\n");
+    while(c->available<(size_t)ready) {
+        size_t slot=c->available % MV6_RING_BYTES;
+        size_t count=(size_t)ready-c->available;
+        if(count>MV6_RING_BYTES-slot)count=MV6_RING_BYTES-slot;
+        if(lseek(c->pair_fd,(off_t)slot,SEEK_SET)!=(off_t)slot)
+            die("MV3_FAIL ring seek\n");
+        ssize_t got=read(c->pair_fd,c->pair+slot,count);
+        if(got<=0)die("MV3_FAIL ring read\n");
+        c->available+=(size_t)got;
+    }
+#else
     while(c->available<(size_t)ready) {
         ssize_t got=read(c->pair_fd,c->pair+c->available,(size_t)ready-c->available);
         if(got<=0) die("MV3_FAIL live input read\n");
         c->available+=(size_t)got;
     }
+#endif
     return c->available;
 #else
     (void)c;
@@ -194,7 +223,16 @@ static void preview(struct connection *c,const void *p,size_t n) {
     size_t ready=available(c);
     int rc=mv3_transform(&candidate,p,c->output,n,carrier,c->pair,ready,
                      mv3_config[c-peers].marker);
-#ifdef MV4_LIVE
+#ifdef MV6_RING_BYTES
+    /* A short producer scheduling miss may recover. Never fabricate silence. */
+    for(unsigned retry=0;rc==MV3_OUT_OF_RANGE && ready<MV3_BYTES && retry<50;retry++) {
+        usleep(2000);
+        ready=available(c);candidate=c->stream;
+        rc=mv3_transform(&candidate,p,c->output,n,carrier,c->pair,ready,
+                         mv3_config[c-peers].marker);
+    }
+    if(rc==MV3_OUT_OF_RANGE && ready<MV3_BYTES)die("MV3_FAIL ring input underrun\n");
+#elif defined(MV4_LIVE)
     if(rc==MV3_OUT_OF_RANGE && ready<MV3_BYTES)
         die("MV3_FAIL live input underrun\n");
 #endif
@@ -203,12 +241,20 @@ static void preview(struct connection *c,const void *p,size_t n) {
 static void commit(struct connection *c,const void *p,ssize_t n) {
     if(n>0) {
         size_t ready=MV3_BYTES;
-#ifdef MV4_LIVE
+#if defined(MV4_LIVE) || defined(MV6_RING_BYTES)
         ready=c->available;
+#endif
+#ifdef MV6_RING_BYTES
+        unsigned before=c->stream.h.pcm;
 #endif
         int rc=mv3_transform(&c->stream,p,NULL,(size_t)n,carrier,c->pair,ready,
                            mv3_config[c-peers].marker);
         if(rc) transform_failure(c,&c->stream,rc);
+#ifdef MV6_RING_BYTES
+        if(c->stream.h.pcm!=before &&
+           ftruncate(c->ack_fd,(off_t)c->stream.h.pcm*4096u)!=0)
+            die("MV3_FAIL ring ACK\n");
+#endif
     }
 }
 static size_t flatten(struct connection *c,const struct iovec *iov,size_t count) {
