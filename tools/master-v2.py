@@ -43,6 +43,7 @@ ROUTES = {
 }
 PRIVATE = tuple(ipaddress.ip_network(n) for n in
                 ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+HDR_FINAL = re.compile(r"MV2_HEADER_FINAL pcm=(\d+) meta=(\d+) pending=(\d+)$")
 MV2_LINE = re.compile(
     r"MV2_INPUT (sample|final) writes=(\d+) frames=(\d+) "
     r"first_frames=(\d+) elapsed_ns=(-?\d+) clock_errors=(\d+)$")
@@ -127,7 +128,7 @@ def make_tone(path, rate, seconds, dbfs, pair):
             file.write(out.tobytes())
 
 
-def generated_assembly(base, rate, bitrate, volume, pacing, codec="mp3"):
+def generated_assembly(base, rate, bitrate, volume, pacing, codec="mp3", pcm_header="native"):
     asm = base.assembly((SOURCE / "wmrm-pcm-clocked.S").read_text(),
                         bitrate, volume, rate, pacing, codec)
     if asm.count(f'    .org node+36\n    .asciz "{MASTER_UUID}"') != 1:
@@ -150,6 +151,25 @@ def generated_assembly(base, rate, bitrate, volume, pacing, codec="mp3"):
     nop
     lw $gp,16($sp)
 """)
+    if pcm_header == "divide10":
+        if codec != "pcm" or rate != 44100:
+            raise ValueError("Header experiment requires PCM input at 44100 Hz")
+        # Initiate the interposer before WMRM and report only after native deinit.
+        asm = base.replace_once(asm, "    la $a0,callbacks", """    lw $25,%call16(mv2_header_init)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)
+
+    la $a0,callbacks""")
+        asm = base.replace_once(asm, "    li $a0,0\n    b finish", """    lw $gp,16($sp)
+    lw $25,%call16(mv2_header_report)($gp)
+    jalr $25
+    nop
+    lw $gp,16($sp)
+    li $a0,0
+    b finish""")
+    elif pcm_header != "native":
+        raise ValueError("Unknown PCM header mode")
     return asm
 
 
@@ -335,13 +355,18 @@ def build(base, args, work, root, volume):
     overlay.mkdir()
     (overlay / "libwmrm.so").write_bytes(library_for_codec(base, elf, args.codec))
     asm = work / "test.S"
-    asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing, args.codec))
+    asm.write_text(generated_assembly(base, args.sample_rate, args.bitrate, volume, args.pacing, args.codec, args.pcm_header))
     renderer = work / "renderer.c"
     renderer.write_text(generated_renderer(base, args.sample_rate, args.renderer, args.pacing, args.sink, args.queue_probe, args.queue_frames))
     make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs, args.pair)
     guestlib = root / "system/workdir/lib"
     syslib = root / "lib"
     exe = work / "probe"
+    header_args = []
+    if args.pcm_header == "divide10":
+        header_args = ["-Wl,-E", "-fno-builtin",
+                       f"-DLAB_RECEIVER_IP_LE={int.from_bytes(ipaddress.IPv4Address(args.receiver).packed,'little')}",
+                       str(V2_SOURCE / "pcm_header_shim.c")]
     subprocess.run([tools["mipsel-linux-gnu-gcc"], "-mips32r2", "-mabi=32",
         "-mhard-float", "-O2", "-fPIC", "-fno-stack-protector", "-nostdlib",
         "-no-pie", "-Wl,-e,_start", "-Wl,--hash-style=sysv",
@@ -350,7 +375,7 @@ def build(base, args, work, root, volume):
         f"-Wl,-rpath-link,{syslib}", "-Wl,--no-as-needed",
         f"-L{guestlib}", f"-L{syslib}", f'-DLAB_MASTER_IP="{args.master}"',
         f"-DLAB_MASTER_IP_LE={int.from_bytes(ipaddress.IPv4Address(args.master).packed,'little')}",
-        "-I", str(V2_SOURCE), str(asm), str(renderer),
+        "-I", str(V2_SOURCE), str(asm), str(renderer), *header_args,
         "-l:libwmrm.so", "-l:libcrypto.so.1.1", "-l:libpthread.so.0",
         "-l:librt.so.0", "-l:libdl.so.0", "-l:libc.so.0", "-lgcc",
         "-o", str(exe)], cwd=work, check=True, timeout=120)
@@ -407,6 +432,7 @@ def run(args, work, result):
     points = []
     queue_points = []
     stamp_glitches = 0
+    header_final = None
     lock = threading.Lock()
     try:
         cmd = [tools["timeout"], "--foreground", f"{args.seconds+55}s",
@@ -421,13 +447,14 @@ def run(args, work, result):
                                 text=True, errors="replace", bufsize=1, start_new_session=True)
 
         def relay():
-            nonlocal stamp_glitches
+            nonlocal stamp_glitches, header_final
             for line in proc.stdout:
                 print(line, end="", flush=True)
                 with lock:
                     for m in ("WMRM INIT OK", "ENCODER MODE 1", "ENCODER MODE NOT ONE",
                               "ENCODER MODE 0", "ENCODER MODE NOT ZERO",
-                              "PCM WRITE OK", "CB8 SLAVE ADDED OK!", "SOUND INIT OK"):
+                              "PCM WRITE OK", "CB8 SLAVE ADDED OK!", "SOUND INIT OK",
+                              "MV2_HEADER_INIT OK", "MV2_HEADER_FAIL"):
                         if m in line:
                             observed.add(m)
                     if "WMRM INIT OK" in line:
@@ -437,6 +464,9 @@ def run(args, work, result):
                     q = re.search(r"VPCM write=(\d+) frames=(\d+) queued=(\d+) empty_events=(\d+) unserved_frames=(\d+) max_poll_ns=(\d+)", line)
                     if q and len(queue_points) < 1000:
                         queue_points.append(dict(zip(("write","frames","queued","empty_events","unserved_frames","max_poll_ns"), map(int,q.groups()))))
+                    hdr = HDR_FINAL.search(line.strip())
+                    if hdr:
+                        header_final = dict(zip(("pcm_records","metadata_records","pending_bytes"), map(int,hdr.groups())))
                     pt = parse_input(line, args.sample_rate)
                     if pt is not None and len(points) < 1000:
                         points.append(pt)
@@ -445,6 +475,8 @@ def run(args, work, result):
         thread.start()
         if not ready.wait(8):
             raise RuntimeError("No master init, join not attempted")
+        if args.pcm_header == "divide10" and "MV2_HEADER_INIT OK" not in observed:
+            raise RuntimeError("Header shim not initialized; no join attempted")
         time.sleep(2)
         if preflight(base, args.receiver, args.receiver_name, player_command) != volume:
             raise RuntimeError("Receiver volume changed during build; rerun")
@@ -473,6 +505,9 @@ def run(args, work, result):
                      {"PCM WRITE OK", expected_mode, "CB8 SLAVE ADDED OK!"} <= observed and
                      not (wrong_mode & observed) and final is not None and
                      final["frames"] == args.sample_rate * args.seconds and final["clock_errors"] == 0)
+            if args.pcm_header == "divide10":
+                valid = (valid and "MV2_HEADER_FAIL" not in observed and header_final is not None
+                         and header_final["pcm_records"] > 0 and header_final["pending_bytes"] == 0)
         result["sender_pass"] = bool(valid)
         if not valid:
             raise RuntimeError("Sender lifecycle, encoder mode or accepted sample count failed")
@@ -489,6 +524,8 @@ def run(args, work, result):
             result["sender_local_stamp_glitches"] = stamp_glitches
             result["input_timing"] = list(points)
             result["virtual_queue_samples"] = list(queue_points)
+            if args.pcm_header == "divide10":
+                result["pcm_header_result"] = header_final
         if joined:
             print("Check receiver group in WiiM Home; ungroup manually if needed.", flush=True)
 
@@ -535,6 +572,8 @@ def compare_reports(paths):
                      "last_virtual_queue_sample": queue,
                      "virtual_queue_capacity_frames": data["settings"].get("queue_frames", 2048),
                      "codec": data["settings"].get("codec", "mp3"),
+                     "pcm_header": data["settings"].get("pcm_header", "native"),
+                     "pcm_header_result": data.get("pcm_header_result"),
                      "virtual_unserved_ms": unserved_ms,
                      "virtual_max_poll_ms": poll_ms,
                      "receiver_audio_verified": False, "receiver_sync_verified": False})
@@ -560,6 +599,8 @@ def main():
     test.add_argument("--sample-rate", type=int, choices=RATES, default=44100)
     test.add_argument("--codec", choices=("mp3","pcm"), default="mp3",
                       help="PCM uses the verified, unmodified native A31 library")
+    test.add_argument("--pcm-header", choices=("native","divide10"), default="native",
+                      help="opt-in 44100 PCM header-only test: declare 4410 instead")
     test.add_argument("--bitrate", type=int, choices=(128, 320),
                       help="MP3 bitrate only (default: 320 kbps)")
     test.add_argument("--join-mode", choices=("legacy", "modern"), default="legacy",
@@ -597,6 +638,10 @@ def main():
         return 0
     if args.join_mode == "modern" and args.api_scheme != "https":
         parser.error("--join-mode modern requires the local HTTPS API")
+    if args.pcm_header == "divide10" and (args.codec != "pcm" or args.sample_rate != 44100
+            or args.seconds > 30 or args.tone_dbfs != -26 or args.max_volume > 35
+            or args.renderer != "precise" or args.pacing != "absolute"):
+        parser.error("divide10 requires PCM 44100, precise/absolute, at most 30 s, -26 dBFS and max volume <=35")
     if args.codec == "pcm" and args.bitrate is not None:
         parser.error("--bitrate is for MP3 only")
     if args.codec == "mp3" and args.bitrate is None:
@@ -610,7 +655,7 @@ def main():
     if args.report and args.report.exists():
         parser.error("Report already exists; choose a fresh filename")
     result = {"version": "2.0.0-experimental", "settings": {
-        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme","join_mode")
+        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme","join_mode","pcm_header")
         }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
         "receiver_audio_verified": False, "receiver_sync_verified": False}
     if not args.run:
@@ -618,7 +663,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="master-v2-prepare-") as directory:
             work = Path(directory)
             base = baseline()
-            (work / "test.S").write_text(generated_assembly(base,args.sample_rate,args.bitrate,5,args.pacing,args.codec))
+            (work / "test.S").write_text(generated_assembly(base,args.sample_rate,args.bitrate,5,args.pacing,args.codec,args.pcm_header))
             (work / "renderer.c").write_text(generated_renderer(base,args.sample_rate,args.renderer,args.pacing,args.sink,args.queue_probe,args.queue_frames))
             make_tone(work / "test.pcm", args.sample_rate, args.seconds, args.tone_dbfs,args.pair)
             result["prepare_pass"] = (work / "test.pcm").stat().st_size == result["expected_frames"]*4

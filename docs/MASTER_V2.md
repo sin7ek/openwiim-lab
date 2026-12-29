@@ -418,3 +418,25 @@ or relaxation of the idle/volume/ACK checks is introduced. Acceptance by an
 Ultra when the leader is our synthetic master is unconfirmed: further native
 discovery/identity or group negotiation may be required. The report records
 join mode and bounded local response. This does not change codec or timing.
+
+
+## Experimental PCM header marker: 4410
+
+Opt-in only: `--codec pcm --pcm-header divide10 --sample-rate 44100
+--renderer precise --pacing absolute --queue-frames 8192 --queue-probe
+--sink discard --seconds 30 --tone-dbfs -26 --max-volume 35`.
+Use the already verified join API for the selected standalone receiver.
+Native mode is the default. The PCM library remains byte-identical.
+The temporary executable exports wrappers for write, send, sendto, writev and
+sendmsg, and matches only the nominated IPv4 TCP port-26001 connection. The
+parser validates 56-byte metadata or the observed 4152-byte PCM framing,
+replaces only the 44100 marker with 4410, and advances only on accepted bytes.
+Unknown framing or unexpected peer aborts, and a final shim count is required.
+No payload, timing, configuration or firmware change; no proxy or root access.
+The explicit actual input rate remains 44100: use `tools/master-v2-wire.py
+--actual-rate 44100 CAPTURE.pcap` for offline analysis (requires the usual Lab
+transport module available on PYTHONPATH). Confirm all captured marker values
+and record counts, not just a successful sender exit. Host loopback and
+owner-capture core tests passed; the MIPS/uClibc build and physical receiver
+response need hardware validation. If the experiment fails, check the exact
+sender log, capture and manual group teardown before another run.
