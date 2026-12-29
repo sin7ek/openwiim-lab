@@ -22,13 +22,16 @@ import zipfile
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import network, syslog, master_wire, master_report, multi_wire
+from . import network, syslog, master_wire, master_report, multi_wire, pcm_matrix
 
 FILES = {"state.json","sender.json","sender.log","capture.pcap",
          "capture.log","receiver.log","receiver-decoded.log","analysis.json","evidence.zip"}
 PAIRS=("front","center-sub","surround","height")
 FILES |= {"config.json"} | {f"{kind}-{pair}{ext}" for pair in PAIRS
     for kind,ext in (("capture",".pcap"),("capture",".log"),("receiver",".log"),("receiver-decoded",".log"))}
+REFETCH_LIMIT=3
+FILES |= {f"receiver-refetch-{pair}-{n}{suffix}.log" for pair in (*PAIRS,"single")
+          for n in range(1,REFETCH_LIMIT+1) for suffix in ("","-decoded")}
 ID = re.compile(r"[a-f0-9]{32}")
 CAPTURE_MAX_KB = 60000
 OUTPUT_LIMIT = 2_000_000
@@ -88,6 +91,8 @@ class MultiSettings(BaseModel):
     gain_db: list[float]=Field(default_factory=lambda:[0.0]*8,min_length=8,max_length=8)
     delay_ms: list[float]=Field(default_factory=lambda:[0.0]*8,min_length=8,max_length=8)
 
+    matrix: dict | None = None
+
     @model_validator(mode="after")
     def unique_targets(self):
         for t in self.targets: network.local_ip(t.ip)
@@ -96,8 +101,10 @@ class MultiSettings(BaseModel):
         if any(not math.isfinite(x) or not -60<=x<=12 for x in self.gain_db) or any(
                 not math.isfinite(x) or not 0<=x<=250 for x in self.delay_ms):
             raise ValueError("Gain -60..12 dB and delay 0..250 ms per channel.")
-        if self.engine=="v3" and (self.source!="test" or any(self.gain_db) or any(self.delay_ms)):
-            raise ValueError("External input and DSP require Master V4.")
+        if self.matrix is not None:
+            self.matrix=pcm_matrix.validate(self.matrix)
+        if self.engine=="v3" and (self.source!="test" or any(self.gain_db) or any(self.delay_ms) or self.matrix is not None):
+            raise ValueError("External input, DSP and custom routing require Master V4.")
         if self.source=="test":
             if self.input_name is not None:raise ValueError("Test source takes no filename.")
         elif not self.input_name or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}",self.input_name):
@@ -217,6 +224,90 @@ async def fresh_request(device):
     # a new archive was generated. Some firmware rejects this command.
     r=await network.command(device["ip"],device["scheme"],"getsyslog")
     return {"outcome":r.get("outcome"),"http_status":r.get("http_status")}
+
+LOG_RETRY_DELAYS=(5,10,20)
+
+def same_identity(expected, fresh):
+    return bool(fresh and expected.get("uuid") and
+        str(fresh.get("uuid","")).lower()==str(expected["uuid"]).lower()
+        and fresh.get("scheme")==expected.get("scheme") and fresh.get("ip")==expected.get("ip"))
+
+async def retry_wait(seconds,check):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        check()
+        await asyncio.sleep(min(.25,max(0,deadline-time.monotonic())))
+
+async def collect_log(device, mask, start, baseline=None, refresh=True, check=lambda:None):
+    """One generation request; bounded retries for missing, corrupt or unchanged archives.
+    Return attempt metadata separately from private bytes; don't imply session matching.
+    """
+    diagnostic={"status":"unavailable","attempts":[],"refresh_request":{"outcome":"not_requested"}}
+    try:fresh=await network.identify(device["ip"])
+    except Exception:fresh=None
+    if not same_identity(device,fresh):
+        diagnostic["error"]="Receiver identity changed or unavailable"
+        return diagnostic,None,None
+    check()
+    if refresh:
+        try:diagnostic["refresh_request"]=await fresh_request(fresh)
+        except Exception as exc:diagnostic["refresh_request"]={"outcome":"error","error":type(exc).__name__}
+    best=None;last_raw=None
+    for wait in LOG_RETRY_DELAYS if refresh else (0,):
+        await retry_wait(wait,check)
+        check()
+        attempt={"at":iso(),"wait_seconds":wait}
+        diagnostic["attempts"].append(attempt)
+        try:
+            # Recheck identity before each delayed download.
+            fresh=await network.identify(device["ip"])
+            if not same_identity(device,fresh):
+                attempt["outcome"]="identity_changed"
+                best=None;last_raw=None
+                break
+            raw=await syslog.fetch_archive(device["ip"],device["scheme"])
+            check()
+            last_raw=raw
+            digest=hashlib.sha256(raw).hexdigest()
+            attempt.update(bytes=len(raw),sha256=digest)
+            unchanged=digest==baseline if baseline else None
+            log,kind=await asyncio.to_thread(syslog.decode,raw,mask)
+            receiver=await asyncio.to_thread(syslog.analyze,log,kind)
+            fresh_info=freshness(receiver,start,unchanged)
+            attempt["outcome"]="decoded";attempt["freshness"]=fresh_info["status"]
+            best=(raw,log,receiver,fresh_info)
+            if fresh_info["status"] not in ("unchanged_archive","timestamps_before_run"):
+                break
+        except Exception as exc:
+            attempt.update(outcome="error",error=str(exc)[:180] or type(exc).__name__)
+    if best:
+        raw,log,receiver,fresh_info=best
+        diagnostic.update(status="decoded",receiver=receiver,freshness=fresh_info)
+        return diagnostic,raw,log
+    diagnostic["error"]=diagnostic["attempts"][-1].get("error",diagnostic["attempts"][-1]["outcome"]) if diagnostic["attempts"] else "No download"
+    return diagnostic,last_raw,None
+
+def save_log(d,raw,log,raw_name,decoded_name):
+    if raw is not None:write_private(d/raw_name,raw)
+    if log is not None:write_private(d/decoded_name,log)
+
+def bundle(d):
+    tmp=d/"evidence.zip.tmp"
+    try:
+        with tmp.open("xb") as f:
+            os.fchmod(f.fileno(),0o600)
+            with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_STORED) as z:
+                for name in sorted(FILES-{"evidence.zip"}):
+                    path=d/name
+                    if path.is_file() and not path.is_symlink():z.write(path,name)
+        os.replace(tmp,d/"evidence.zip")
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+def saved_identity(device):
+    return {k:device.get(k) for k in ("ip","name","scheme","uuid")}
+
 
 def nearby_time(value, reference):
     try:
@@ -343,10 +434,15 @@ class Runner:
         except OSError:
             return False
 
+    def matrix_available(self):
+        try:return (self.master_dir/"tools/pcm_matrix.py").is_file() and b"MATRIX_AVAILABLE=True" in (self.master_dir/"tools/master-v4.py").read_bytes()
+        except OSError:return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "multi_available":(self.master_dir/"tools/master-v3.py").is_file() and (self.master_dir/"research/master-v2/pcm_router_shim.c").is_file(),
                 "v4_available":(self.master_dir/"tools/master-v4.py").is_file(),
+                "matrix_available":self.matrix_available(),
                 "input_directory":str(self.input_dir),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
                 "capture_tool_available":bool(shutil.which("dumpcap")),
@@ -408,7 +504,8 @@ class Runner:
         rid=uuid.uuid4().hex;directory=self.base/rid;directory.mkdir(mode=0o700)
         state={"id":rid,"status":"queued","stage":"Queued","created":iso(),"started":None,"finished":None,
                "receiver":{"name":device["name"],"ip":s.ip,"scheme":device["scheme"]},
-               "settings":s.model_dump(exclude={"confirm"}),"warnings":[],"analysis":{}}
+               "settings":s.model_dump(exclude={"confirm"}),"warnings":[],"analysis":{},
+               "receiver_identities":{"single":saved_identity(device)}}
         write_json(directory/"state.json",state)
         self.active_id=rid;self.cancel_requested=False
         self.task=asyncio.create_task(self.run(s,device,directory,state))
@@ -421,6 +518,7 @@ class Runner:
             raise ValueError("Update the experiment/master-v2 checkout and configure A31 rootfs.")
         if not shutil.which("dumpcap"): raise ValueError("Non-root dumpcap required.")
         if s.engine=="v4" and not self.info()["v4_available"]: raise ValueError("Update Master for V4.")
+        if s.matrix is not None and not self.matrix_available():raise ValueError("Update Master for channel matrix support.")
         input_path=local_input(self.input_dir,s)
         targets=[]
         for t,device in zip(s.targets,devices):
@@ -433,7 +531,8 @@ class Runner:
         rid=uuid.uuid4().hex;d=self.base/rid;d.mkdir(mode=0o700)
         state={"id":rid,"status":"queued","stage":"Queued","created":iso(),"started":None,"finished":None,
                "receiver":{"name":"Multichannel · "+", ".join(t["name"] for t in targets)},
-               "settings":s.model_dump(exclude={"confirm"}),"warnings":[],"analysis":{}}
+               "settings":s.model_dump(exclude={"confirm"}),"warnings":[],"analysis":{},
+               "receiver_identities":{t["pair"]:saved_identity(device) for t,device in zip(targets,devices)}}
         write_json(d/"state.json",state)
         self.active_id=rid;self.cancel_requested=False
         self.task=asyncio.create_task(self.run_multi(s,targets,devices,d,state,input_path))
@@ -460,6 +559,7 @@ class Runner:
             master=routes[0][0]
             config=dict(master=master,seconds=s.seconds,pattern=s.pattern,targets=targets)
             if s.engine=="v4":config.update(source=s.source,gain_db=s.gain_db,delay_ms=s.delay_ms)
+            if s.matrix is not None:config["matrix"]=s.matrix
             write_json(d/"config.json",config)
             if s.receiver_log:
                 stage("Reading pre-test archive fingerprints")
@@ -467,6 +567,7 @@ class Runner:
                     check()
                     try:before[t["pair"]]=hashlib.sha256(await syslog.fetch_archive(t["ip"],t["scheme"])).hexdigest()
                     except Exception:warn(t["pair"]+": pre-test archive unavailable.")
+            state["archive_baselines"]=before
             stage("Starting per-receiver captures")
             for t,(_,interface) in zip(targets,routes):
                 check();pair=t["pair"]
@@ -506,31 +607,34 @@ class Runner:
                 check();pair=t["pair"]
                 try:
                     blob=syslog.read_bounded(d/f"capture-{pair}.pcap",master_wire.MAX_CAPTURE)
-                    row,ts,md=await asyncio.to_thread(multi_wire.inspect,blob,t,master,report["expected_frames"])
+                    row,ts,md=await asyncio.to_thread(multi_wire.inspect,blob,t,master,report["expected_frames"],report)
                     timings[pair]=ts;metadata[pair]=md;rows.append(row)
                     del blob
                 except (ValueError,OSError) as exc:rows.append(dict(pair=pair,verified=False,error=str(exc)))
+            matrix_matches=(s.matrix is None or (
+                report.get("settings",{}).get("matrix")==s.matrix and
+                all(t.get("matrix")==s.matrix.get(t["pair"]) for t in report.get("routes",[]))))
             state["analysis"]["routing"]={"receivers":rows,"cross_receiver_timing":multi_wire.compare(timings,metadata),
-                "verified":len(rows)==len(targets) and all(r["verified"] for r in rows),
+                "matrix_matches_request":matrix_matches,
+                "verified":matrix_matches and len(rows)==len(targets) and all(r["verified"] for r in rows),
                 "limitations":"Exact transmitted PCM bytes; not acoustic output or DAC sync."}
             if s.receiver_log:
                 stage("Collecting and decoding receiver syslogs")
-                diagnostics={}
-                for t,device in zip(targets,devices):
+                async def collect(t,device):
                     check();pair=t["pair"]
-                    try:
-                        fresh=await network.identify(t["ip"])
-                        if not fresh or str(fresh.get("uuid","")).lower()!=str(device.get("uuid","")).lower():
-                            raise ValueError("Receiver identity changed or unavailable")
-                        await fresh_request(fresh);await asyncio.sleep(3)
-                        raw=await syslog.fetch_archive(t["ip"],t["scheme"])
-                        write_private(d/f"receiver-{pair}.log",raw)
-                        log,kind=await asyncio.to_thread(syslog.decode,raw,self.mask)
-                        write_private(d/f"receiver-decoded-{pair}.log",log)
-                        r=await asyncio.to_thread(syslog.analyze,log,kind)
-                        unchanged=hashlib.sha256(raw).hexdigest()==before[pair] if pair in before else None
-                        diagnostics[pair]={"receiver":r,"freshness":freshness(r,state["sender_started"],unchanged)}
-                    except Exception as exc:warn(pair+": receiver diagnostics unavailable: "+str(exc)[:150])
+                    diagnostic,raw,log=await collect_log(device,self.mask,state["sender_started"],before.get(pair),check=check)
+                    save_log(d,raw,log,f"receiver-{pair}.log",f"receiver-decoded-{pair}.log")
+                    return pair,diagnostic
+                results=await asyncio.gather(*(collect(t,device) for t,device in zip(targets,devices)),return_exceptions=True)
+                check()
+                diagnostics={}
+                for t,result in zip(targets,results):
+                    if isinstance(result,BaseException):
+                        diagnostics[t["pair"]]={"status":"unavailable","error":str(result)[:180] or type(result).__name__,"attempts":[]}
+                    else:
+                        pair,diagnostic=result;diagnostics[pair]=diagnostic
+                for pair,diagnostic in diagnostics.items():
+                    if diagnostic["status"]!="decoded":warn(pair+": receiver diagnostics unavailable: "+diagnostic.get("error","unknown"))
                 state["analysis"]["receiver_logs"]=diagnostics
             state["status"]="completed" if report.get("sender_pass") and state["sender_exit_code"]==0 and state["analysis"]["routing"]["verified"] else "failed"
         except asyncio.CancelledError:state["status"]="cancelled"
@@ -548,16 +652,55 @@ class Runner:
             state.update(finished=iso(),stage="Finished")
             write_json(d/"analysis.json",state["analysis"]);write_json(d/"state.json",state)
             try:
-                with (d/"evidence.zip.tmp").open("xb") as f:
-                    os.fchmod(f.fileno(),0o600)
-                    with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_STORED) as z:
-                        for name in sorted(FILES-{"evidence.zip"}):
-                            path=d/name
-                            if path.is_file() and not path.is_symlink():z.write(path,name)
-                os.replace(d/"evidence.zip.tmp",d/"evidence.zip")
+                bundle(d)
             except OSError:
                 (d/"evidence.zip.tmp").unlink(missing_ok=True)
                 warn("Evidence ZIP failed; individual files remain.")
+
+    def refetch_target(self,rid,pair):
+        state=self.read(rid)
+        if state["status"] not in ("completed","failed","cancelled","interrupted") or not state.get("sender_started"):
+            raise ValueError("Choose a finished run that started playback.")
+        if pair not in (*PAIRS,"single"):raise ValueError("Unknown receiver slot.")
+        if pair in state.get("receiver_identities",{}):
+            return state["receiver_identities"][pair]
+        # Historical runs lack a stored UUID: require matching original IP/name/scheme
+        # and a fresh registry UUID match in the endpoint. Mark historical identity unproven.
+        if pair=="single" and not state["settings"].get("targets"):
+            return state["receiver"]
+        if pair!="single" and state["settings"].get("targets"):
+            config=json.loads(syslog.read_bounded(self.file(rid,"config.json"),32768))
+            for t in config["targets"]:
+                if t["pair"]==pair:return t
+        raise ValueError("Receiver slot is not in this run.")
+
+    async def refetch(self,rid,pair,device):
+        if not self.enabled or self.task and not self.task.done():raise ValueError("Audio tests disabled or busy.")
+        expected=self.refetch_target(rid,pair)
+        if any(device.get(k)!=expected.get(k) for k in ("ip","name","scheme")) or (
+                expected.get("uuid") and not same_identity(expected,device)):
+            raise ValueError("Receiver identity no longer matches the run.")
+        d=self.directory(rid);state=self.read(rid)
+        state.pop("files",None)
+        history=state["analysis"].setdefault("refetched_logs",{}).setdefault(pair,[])
+        slot=len(history)+1
+        if slot>REFETCH_LIMIT:raise ValueError("Refetch limit reached for this receiver/run.")
+        if shutil.disk_usage(d).free<512*1024*1024:raise ValueError("At least 512 MiB free is required.")
+        # Baseline from original pre-test snapshot, never a later archive.
+        diagnostic,raw,log=await collect_log(device,self.mask,state["sender_started"],state.get("archive_baselines",{}).get(pair))
+        stem=f"receiver-refetch-{pair}-{slot}"
+        save_log(d,raw,log,stem+".log",stem+"-decoded.log")
+        diagnostic.update(refetched_at=iso(),historical_uuid_verified=bool(expected.get("uuid")),
+            note="Later diagnostic archive; may include unrelated sessions or rotation. Original run evidence preserved.",
+            raw_file=stem+".log" if raw is not None else None,
+            decoded_file=stem+"-decoded.log" if log is not None else None)
+        history.append(diagnostic)
+        write_json(d/"analysis.json",state["analysis"]);write_json(d/"state.json",state)
+        try:await asyncio.to_thread(bundle,d)
+        except OSError:
+            state["warnings"].append("Updated evidence ZIP failed; refetched files remain separately available.")
+            write_json(d/"state.json",state)
+        return self.read(rid)
 
     async def stop(self,rid=None):
         if rid and rid!=self.active_id:raise ValueError("Run is not active.")
@@ -603,6 +746,7 @@ class Runner:
                 stage("Reading pre-test archive fingerprint")
                 try:before=hashlib.sha256(await syslog.fetch_archive(s.ip,device["scheme"])).hexdigest()
                 except Exception:warn("Pre-test archive unavailable; freshness comparison limited.")
+            state["archive_baselines"]={"single":before} if before else {}
             check_cancel()
             if s.capture:
                 stage("Starting filtered non-root packet capture")
@@ -642,33 +786,14 @@ class Runner:
                 except asyncio.TimeoutError:warn("Capture diagnostic pipe did not close in time.")
             if s.receiver_log and not self.cancel_requested:
                 stage("Collecting post-test diagnostics")
-                fresh=await network.identify(s.ip)
-                if not fresh or str(fresh.get("uuid","")).lower()!=str(device.get("uuid","")).lower():
-                    warn("Receiver identity changed or unavailable; skipped diagnostic collection.")
-                    fresh=None
-                if fresh and s.refresh_log:
-                    state["refresh_request"]=await fresh_request(fresh)
-                    if state["refresh_request"]["outcome"] not in ("acknowledged","json"):
-                        warn("Receiver did not acknowledge a fresh archive request.")
-                    await asyncio.sleep(3)
-                for attempt in range((3 if s.refresh_log and before else 1) if fresh else 0):
-                    check_cancel()
-                    try:raw=await syslog.fetch_archive(s.ip,fresh["scheme"])
-                    except Exception:
-                        warn("Post-test archive download failed.");break
-                    unchanged=hashlib.sha256(raw).hexdigest()==before if before else None
-                    if not unchanged or attempt==2:
-                        write_private(d/"receiver.log",raw)
-                        try:
-                            log,kind=await asyncio.to_thread(syslog.decode,raw,self.mask)
-                            write_private(d/"receiver-decoded.log",log)
-                            receiver=await asyncio.to_thread(syslog.analyze,log,kind)
-                            state["analysis"]["receiver"]=receiver
-                            state["analysis"]["freshness"]=freshness(receiver,state["sender_started"],unchanged)
-                        except (ValueError,OSError) as exc:
-                            warn("Receiver archive decode failed: "+str(exc))
-                        break
-                    await asyncio.sleep(3)
+                diagnostic,raw,log=await collect_log(device,self.mask,state["sender_started"],before,s.refresh_log,check_cancel)
+                state["analysis"]["receiver_collection"]=diagnostic
+                state["refresh_request"]=diagnostic["refresh_request"]
+                save_log(d,raw,log,"receiver.log","receiver-decoded.log")
+                if diagnostic["status"]=="decoded":
+                    state["analysis"]["receiver"]=diagnostic["receiver"]
+                    state["analysis"]["freshness"]=diagnostic["freshness"]
+                else:warn("Receiver diagnostics unavailable: "+diagnostic.get("error","unknown"))
             stage("Analyzing sender and wire evidence")
             if (d/"sender.json").is_file():
                 try:state["analysis"]["sender"]=master_report.analyze(syslog.read_bounded(d/"sender.json",master_report.MAX_INPUT))
@@ -706,13 +831,7 @@ class Runner:
             write_json(d/"state.json",state)
             # Private evidence bundle, fixed filenames, no scripts/keys or unrelated traffic.
             try:
-                with (d/"evidence.zip.tmp").open("xb") as f:
-                    os.fchmod(f.fileno(),0o600)
-                    with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_STORED) as z:
-                        for name in sorted(FILES-{"evidence.zip"}):
-                            path=d/name
-                            if path.is_file() and not path.is_symlink():z.write(path,name)
-                os.replace(d/"evidence.zip.tmp",d/"evidence.zip")
+                bundle(d)
             except OSError:
                 (d/"evidence.zip.tmp").unlink(missing_ok=True)
                 warn("Evidence ZIP creation failed. Individual files remain available.")

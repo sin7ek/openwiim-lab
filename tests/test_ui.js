@@ -104,7 +104,7 @@ ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.a
 // V4 input and channel DSP form sends structured options, not shell commands.
 let multiRequest=null;
 ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
- if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,matrix_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
  if(path.endsWith("/audio-tests/runs"))return [savedRun];
  if(path.endsWith("/audio-tests/start-multi")){multiRequest=JSON.parse(options.body);return savedRun;}
  if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
@@ -116,6 +116,31 @@ ids.multiSource.onchange();
 ids.multiForm.onsubmit({preventDefault(){}});await flush();
 assert(multiRequest?.confirm);assert.equal(multiRequest.engine,"v4");assert.equal(multiRequest.source,"live");assert.equal(multiRequest.input_name,"live.pcm");assert.equal(multiRequest.gain_db[0],-3);assert.equal(multiRequest.delay_ms[0],2.5);
 assert(confirmation.includes("Current playback can be replaced"));
+assert.equal(multiRequest.matrix.front[0][3],.5);
+assert.equal(multiRequest.matrix["center-sub"][1][3],0);
+assert.equal(multiRequest.matrix["center-sub"][1][2],1);
+ids["matrix-front-0-3"].value="0.25";ids["matrix-front-0-3"].oninput();
+assert.equal(ids.multiMatrixPreset.value,"custom");
+ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(multiRequest.matrix.front[0][3],.25);
+ids.multiMatrixPreset.value="reference";ids.multiMatrixPreset.onchange();
+ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(multiRequest.matrix.front[0][3],0);
+assert.equal(multiRequest.matrix["center-sub"][1][3],1);
+let refetchRequest=null;
+const finishedMulti={...savedRun,sender_started:new Date().toISOString(),settings:{targets:[{pair:"center-sub",ip:device.ip}]}};
+ctx.fetch=async(path,opts)=>({ok:true,json:async()=>{
+ if(path.endsWith("/refetch-log")){
+  refetchRequest=JSON.parse(opts.body);
+  return {...finishedMulti,files:["receiver-refetch-center-sub-1-decoded.log"],analysis:{refetched_logs:{"center-sub":[{status:"decoded",attempts:[{}]}]}}};
+ }
+ throw Error("Unexpected refetch route "+path);
+}});
+vm.runInContext("audioRender("+JSON.stringify(finishedMulti)+")",ctx);
+ids.audioRefetch.click();await flush();
+assert.equal(refetchRequest.pair,"center-sub");assert(refetchRequest.confirm);
+assert(ids.audioLogFile.children.some(o=>o.value==="receiver-refetch-center-sub-1-decoded.log"));
+assert(ids.audioRefetchNote.textContent.includes("latest decoded"));
 // New maintenance and local text inspection controls.
 let masterHead="d".repeat(40),masterRequest=null;
 ctx.fetch=async(path,opts)=>({ok:true,json:async()=>{

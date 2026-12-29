@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.10.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.10.1** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -616,3 +616,31 @@ channel order; raw/FIFO must be S16LE. WAV/FLAC require ffmpeg/ffprobe. Sessions
 remain bounded to 120 seconds. Check volume and grouping manually: a confirmed
 join can replace standalone playback. PCAPs may contain the supplied audio.
 V4 remains hardware-experimental; no acoustic calibration claim.
+
+### V4.1 home-theater matrix and syslog retries (0.10.1)
+
+Update **both** main and `experiment/master-v2` via System & updates. On Audio Tests, choose
+Master V4, select the receivers and Home theater (LFE to fronts), Reference or Custom routing.
+The preset uses 0.5 FL + 0.5 LFE and 0.5 FR + 0.5 LFE on the Ultra's stereo stream,
+C on both Center outputs, SL/SR and HL/HR unchanged. For a mono amplifier wired to only
+one RCA output, you may silence the other Center row in Custom. The receiver's own bass
+management and crossover determine whether the physical sub receives these frequencies;
+this is **not** a third discrete output or an automatically calibrated crossover. Positive
+input gain can clip before the matrix. Check both input and output clipping counters.
+The matrix supports coefficients from -1 to 1 (linear amplitude), including zero/mute.
+
+Use an 8/16-second sequential test first. Each diagnostic PCAP is verified by full-stream
+SHA-256 and independent sparse signed-sample prediction for the first eight seconds
+(within 1 LSB). External media/FIFO retain exact hash verification but have no known
+diagnostic waveform. Neither method measures acoustic output.
+
+Automatic syslog collection requests archive generation once and retries downloads after
+5, 10 and 20 seconds (unless refresh was disabled), validating archive integrity before
+accepting the result. Inspect the attempt history and freshness in Analysis details.
+After a run, select the receiver under **Receiver log retry** and click **Fetch receiver
+syslog again**. Later archives remain separate, with up to three requests per receiver per
+run. The original receiver evidence is not replaced; the export bundle includes later
+diagnostics and their timestamps. Older runs without stored UUIDs rely on the current
+registered UUID and matching original IP/name/scheme, explicitly flagged as historical.
+A later archive can contain unrelated sessions or have rotated, and is not proof of
+playback from this run. No listening, joining or volume commands are issued by this retry.

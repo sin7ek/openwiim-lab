@@ -162,3 +162,7 @@ These research milestones are not release-version commitments.
 - [ ] Verify file and real-time FIFO paths on all four WiiM receivers.
 - [ ] Measure UMIK-1 acoustic output timing and calibrate delays.
 - [ ] Continuous live source clock adaptation and OpenSurround integration.
+
+- Hardware-validate the V4.1 theater matrix (C-only center, LFE on front stereo),
+  inspect decoded Center logs after retries, then measure relative acoustic delays
+  and confirm physical subwoofer bass management using the UMIK-1.

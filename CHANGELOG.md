@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 — Master V4.1 matrix and receiver diagnostics
+
+- Per-stereo-output 8-input matrix with reference, home-theater and custom presets. Default UI preset routes LFE into both front channels at 0.5 and center to both center outputs; original CLI default remains reference. Gain/delay precede the mix.
+- Conservative peak bound and per-output clipping/peak evidence. Diagnostic PCAPs independently checked against expected sparse PCM samples across one full eight-second cycle, in addition to full-stream hashes.
+- Post-test syslogs: one refresh, verified-device retries with 5/10/20-second waits, archive integrity check and attempt history. Multi-receiver downloads run concurrently.
+- Fetch later logs from a finished run without playback, up to three requests per receiver; store distinct files and update the evidence ZIP. Historical run UUIDs may be missing; compare the original recorded name/IP/scheme and the registered UUID.
+- Physical subwoofer routing, output latency and acoustic synchronization remain unverified.
+
 ## 0.10.0 — Master V4 input and channel DSP
 
 - V4 diagnostic, raw PCM, local WAV/FLAC and live FIFO modes (bounded 8–120 s).

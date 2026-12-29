@@ -105,3 +105,11 @@ output sync has been measured. Center syslog acquisition failed on both
 long tests. V4 keeps the native transport and adds bounded raw/WAV/FLAC/FIFO
 input and eight independent gain/delay controls. Playback state does not
 block a confirmed standalone join. Hardware test of V4 is pending.
+
+### V4.1 / Lab 0.10.1
+
+Matrix implemented in host DSP; default UI theater preset moves LFE from the Center
+pair to both front channels with 0.5 coefficients and duplicates C. Reference mode
+unchanged. Independent eight-second diagnostic sample verification and retryable
+receiver log acquisition are offline tested; physical playback and subwoofer behavior
+still require a hardware run and acoustic verification. Later syslogs remain separate.

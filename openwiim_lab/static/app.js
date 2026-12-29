@@ -372,6 +372,47 @@ async function diagInfo(){
 }
 
 const multiPairs=["front","center-sub","surround","height"];
+const matrixChannels=["FL","FR","C","LFE","SL","SR","HL","HR"];
+function matrixPreset(name){
+ const m=Object.fromEntries(multiPairs.map((p,n)=>[p,[0,1].map(side=>matrixChannels.map((c,i)=>Number(i===n*2+side)))]));
+ if(name==="theater"){
+  m.front=[[.5,0,0,.5,0,0,0,0],[0,.5,0,.5,0,0,0,0]];
+  m["center-sub"]=[[0,0,1,0,0,0,0,0],[0,0,1,0,0,0,0,0]];
+ }
+ return m;
+}
+function matrixInput(){
+ return Object.fromEntries(multiPairs.map(p=>[p,[0,1].map(side=>matrixChannels.map((c,i)=>{
+  const raw=$("matrix-"+p+"-"+side+"-"+i).value;
+  return raw.trim()===""?NaN:Number(raw);
+ }))]));
+}
+function applyMatrixPreset(name){
+ if(name==="custom")return;
+ const m=matrixPreset(name);
+ for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).value=String(m[p][side][i]);
+}
+function matrixPreview(){
+ const enabled=$("multiEngine").value==="v4"&&audioSetup?.matrix_available;
+ const m=enabled?matrixInput():matrixPreset("reference");
+ let clipped=false,invalid=false;
+ for(const p of multiPairs){
+  const labels=m[p].map(row=>row.map((w,i)=>w?matrixChannels[i]+(w===1?"":"×"+w):"").filter(Boolean).join(" + ")||"Silence");
+  $("routeLabel-"+p).textContent=labels.join(" / ")+(p==="front"?"":" · "+({"center-sub":3,surround:10,height:13}[p]));
+  for(let side=0;side<2;side++){
+   const row=m[p][side];
+   const peak=row.reduce((sum,w,i)=>sum+Math.abs(w)*10**(Number($("multiGain"+i).value)/20),0);
+   invalid ||= row.some(w=>!Number.isFinite(w)||Math.abs(w)>1);
+   clipped ||= peak>1.000001;
+   $("matrixBound-"+p+"-"+side).textContent=!Number.isFinite(peak)?"Invalid":peak===0?"Muted":(20*Math.log10(peak)).toFixed(1)+" dBFS";
+  }
+ }
+ $("matrixWarning").textContent=invalid?"Invalid coefficient: enter a value from −1 to 1.":clipped?"Full-scale sum may clip with the current gain settings. Reduce input gains or coefficients.":"Worst-case full-scale sum at or below 0 dBFS (before receiver processing).";
+}
+$("multiMatrixPreset").value="theater";applyMatrixPreset("theater");
+$("multiMatrixPreset").onchange=()=>{applyMatrixPreset($("multiMatrixPreset").value);matrixPreview()};
+for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).oninput=()=>{$("multiMatrixPreset").value="custom";matrixPreview()};
+for(let i=0;i<8;i++)$("multiGain"+i).oninput=matrixPreview;
 let audioSetup=null,audioCurrent=null,audioTimer=null,audioPolling=false;
 function stopAudioPoll(){if(audioTimer!==null){clearTimeout(audioTimer);audioTimer=null}}
 function audioOptions(){
@@ -409,7 +450,7 @@ async function audioLoad(prefer=null){
  audioVolumeSelected();
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;audioOptions();
- $("multiReady").textContent=r.v4_available?"Master V4 available · hardware experimental":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
+ $("multiReady").textContent=r.matrix_available?"Master V4.1 · channel matrix available":r.v4_available?"Master V4 available · update for channel matrix":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
  if(!r.v4_available)$("multiEngine").value="v3";
  else if(!$("multiEngine").value)$("multiEngine").value="v4";
  multiOptions();
@@ -426,7 +467,7 @@ async function audioLoad(prefer=null){
 function audioRender(r){
  const previousId=audioCurrent?.id;
  audioCurrent=r;
- const logNames=(r?.files||[]).filter(n=>["receiver-decoded.log","sender.log","capture.log"].includes(n)||/^(capture|receiver-decoded)-(front|center-sub|surround|height)\.log$/.test(n));
+ const logNames=(r?.files||[]).filter(n=>["receiver-decoded.log","sender.log","capture.log"].includes(n)||/^(capture|receiver-decoded)-(front|center-sub|surround|height)\.log$/.test(n)||/^receiver-refetch-(single|front|center-sub|surround|height)-[1-3]-decoded\.log$/.test(n));
  const selector=$("audioLogFile"),previousFile=selector.value;
  fill(selector,logNames.map(n=>[n,n]));
  if(logNames.includes(previousFile)&&previousId===r?.id)selector.value=previousFile;
@@ -434,6 +475,11 @@ function audioRender(r){
  if(previousId!==r?.id){$("audioLogText").textContent="No log opened.";$("audioLogViewNote").textContent="Choose a text log to inspect.";}
  $("audioRunStatus").textContent=r?r.status.toUpperCase()+" · "+r.stage:"No run selected.";
  $("audioResult").textContent=r?pretty(r.analysis):"No run selected.";
+ const slots=r?.settings?.targets?.map(t=>[t.pair, t.pair+" · "+t.ip])||(r? [["single",r.receiver?.name||"Receiver"]]:[]);
+ const refetchHistory=r?.analysis?.refetched_logs||{};
+ fill($("audioRefetchPair"),slots.filter(([pair])=>(refetchHistory[pair]?.length||0)<3));
+ $("audioRefetch").disabled=!audioSetup?.enabled||!r?.sender_started||["queued","running"].includes(r?.status)||!$("audioRefetchPair").value;
+ $("audioRefetchNote").textContent="Later archive, separate evidence. Up to three requests per receiver; no playback. "+Object.entries(refetchHistory).map(([pair,items])=>pair+": "+items.length+"/3, latest "+items.at(-1)?.status).join(" · ");
  $("audioWarnings").replaceChildren(...(r?.warnings||[]).map(x=>el("p",x)));
  $("audioMetrics").replaceChildren();
  if(r?.settings?.targets){
@@ -444,14 +490,21 @@ function audioRender(r){
   if(input){
     rows.push(["Input",input.source+" · "+(input.complete?"complete":"incomplete")+" · "+input.frames+" frames"]);
     rows.push(["Input clipping (FL FR C LFE SL SR HL HR)",(input.clipped_samples||[]).join(" / ")]);
+    for(const [pair,counts] of Object.entries(input.output_clipped_samples||{}))
+      rows.push([pair+" output clipping (L / R)",counts.join(" / ")]);
     if(input.error)rows.push(["Input error",input.error]);
   }
   for(const x of routing?.receivers||[]){
     rows.push([x.pair+" · "+(x.channels||[]).join("/"),x.verified?"PASS · "+x.frames+" frames":"FAIL · "+(x.error||"payload mismatch")]);
+    if(x.diagnostic_routing)rows.push([x.pair+" independent PCM sample check",x.diagnostic_routing.verified?"PASS · "+x.diagnostic_routing.samples_per_output+" samples/output":"FAIL"]);
     if(x.record_interval_ms)rows.push([x.pair+" record interval (median / max ms)",diagNumber(x.record_interval_ms.median)+" / "+diagNumber(x.record_interval_ms.max)]);
   }
   for(const x of routing?.cross_receiver_timing||[])
     rows.push([x.first+" → "+x.second+" capture offset (median / max ms)",diagNumber(x.capture_delta_ms?.median)+" / "+diagNumber(x.capture_delta_ms?.max)]);
+  for(const [pair,log] of Object.entries(r.analysis?.receiver_logs||{}))
+   rows.push([pair+" syslog",log.receiver?"Decoded · "+(log.attempts?.length||1)+" attempt(s) · "+(log.freshness?.status||"unknown"):"Unavailable · "+(log.attempts?.length||0)+" attempts · "+(log.error||"unknown")]);
+  for(const [pair,logs] of Object.entries(refetchHistory))for(const [i,log] of logs.entries())
+   rows.push([pair+" later syslog "+(i+1),log.status+" · "+(log.attempts?.length||0)+" attempt(s) (not original evidence)"]);
   rows.push(["Acoustic synchronization","Not measured"]);
   for(const [key,value] of rows){const tr=el("tr");tr.append(el("th",key),el("td",value));body.append(tr)}
   table.append(body);$("audioMetrics").append(table);
@@ -527,6 +580,9 @@ function multiOptions(){
  if(!v4)$("multiSource").value="test";
  $("multiSource").disabled=!v4;
  $("multiDSP").hidden=!v4;
+ $("multiMatrixPanel").hidden=!v4||!audioSetup?.matrix_available;
+ for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).disabled=!v4||!audioSetup?.matrix_available;
+ matrixPreview();
  const external=v4&&$("multiSource").value!=="test";
  $("multiInputLabel").hidden=!external;
  $("multiPattern").disabled=external;
@@ -546,12 +602,23 @@ $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…
  if(engine==="v4"){
   req.gain_db=Array.from({length:8},(_,i)=>Number($("multiGain"+i).value));
   req.delay_ms=Array.from({length:8},(_,i)=>Number($("multiDelay"+i).value));
+  if(audioSetup.matrix_available){
+   req.matrix=matrixInput();
+   if(Object.values(req.matrix).flat(2).some(w=>!Number.isFinite(w)||Math.abs(w)>1))throw Error("Matrix coefficients must be finite values from −1 to 1.");
+  }
   if(source!=="test")req.input_name=$("multiInputName").value.trim();
  }
  if(!confirm("Start "+engine.toUpperCase()+" shared-clock PCM on "+targets.length+" standalone owned receiver(s)? Current playback can be replaced. Check volume first; external input may be full scale."))return;
  const r=await api("audio-tests/start-multi",req);
  await audioLoad(r.id);
 })};
+$("audioRefetch").onclick=()=>run("Fetching a later receiver syslog (bounded retries)…",async()=>{
+ const id=audioCurrent?.id,pair=$("audioRefetchPair").value;
+ if(!id||!audioCurrent.sender_started||!pair||["queued","running"].includes(audioCurrent.status))throw Error("Select a finished run and receiver.");
+ if(!confirm("Request another diagnostic archive from "+pair+"? Original logs will be kept. The later log may include unrelated sessions."))return;
+ const result=await api("audio-tests/runs/"+id+"/refetch-log",{pair,confirm:true});
+ if(audioCurrent?.id===id)audioRender(result);
+});
 $("audioStop").onclick=()=>run("Requesting test stop…",async()=>{
  const info=await api("audio-tests/info");if(!info.active)throw Error("No running audio test.");
  if(!confirm("Stop the active diagnostic tone and finish partial evidence? Check grouping in WiiM Home afterwards."))return;

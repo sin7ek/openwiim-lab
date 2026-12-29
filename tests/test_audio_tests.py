@@ -240,3 +240,79 @@ class MultiSettingsTests(unittest.TestCase):
             self.assertFalse(row["verified"])
         rows=multi_wire.compare({"front":ts,"height":{0:12_000_000}},{"front":{},"height":{}})
         self.assertEqual(rows[0]["capture_delta_ms"]["median"],2.0)
+
+class MatrixAndRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retry_disconnect_corrupt_then_valid(self):
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as td,patch.object(a,"retry_wait",AsyncMock()) as waits,patch.object(
+                a,"fresh_request",AsyncMock(return_value={"outcome":"acknowledged"})) as refresh,patch.object(
+                network,"identify",AsyncMock(return_value=D)),patch.object(
+                syslog,"fetch_archive",AsyncMock(side_effect=[ConnectionError("disconnected"),b"\x1f\x8bcorrupt",LOG])):
+            r,raw,decoded=await a.collect_log(D,Path(td)/"mask","2026-12-29T01:02:03+01:00",sha256(b"old").hexdigest())
+            self.assertEqual(r["status"],"decoded")
+            self.assertEqual([x["outcome"] for x in r["attempts"]],["error","error","decoded"])
+            self.assertEqual([x.args[0] for x in waits.await_args_list],[5,10,20])
+            self.assertEqual(refresh.await_count,1)
+            self.assertEqual(raw,LOG);self.assertEqual(decoded,LOG)
+
+    async def test_retry_stale_preserves_valid_archive(self):
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as td,patch.object(a,"retry_wait",AsyncMock()),patch.object(
+                a,"fresh_request",AsyncMock(return_value={"outcome":"acknowledged"})),patch.object(
+                network,"identify",AsyncMock(return_value=D)),patch.object(
+                syslog,"fetch_archive",AsyncMock(side_effect=[LOG,ConnectionError(),b"\x1f\x8bcorrupt"])):
+            r,raw,decoded=await a.collect_log(D,Path(td)/"mask","2026-12-29T01:02:03+01:00",sha256(LOG).hexdigest())
+            self.assertEqual(r["freshness"]["status"],"unchanged_archive")
+            self.assertEqual(len(r["attempts"]),3)
+            self.assertEqual(raw,LOG);self.assertEqual(decoded,LOG)
+
+    async def test_identity_change_prevents_download(self):
+        with patch.object(a,"retry_wait",AsyncMock()),patch.object(a,"fresh_request",AsyncMock()),patch.object(
+                network,"identify",AsyncMock(side_effect=[D,{**D,"uuid":"different"}])),patch.object(
+                syslog,"fetch_archive",AsyncMock()) as fetch:
+            r,raw,decoded=await a.collect_log(D,None,"2026-12-29T01:02:03+01:00")
+            self.assertEqual(r["status"],"unavailable")
+            self.assertEqual(r["attempts"][0]["outcome"],"identity_changed")
+            fetch.assert_not_awaited()
+            self.assertIsNone(raw);self.assertIsNone(decoded)
+
+    async def test_refetch_keeps_original_and_updates_bundle(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td);runner=a.Runner(p/"runs",p/"mask",True,p,p)
+            rid="a"*32;d=runner.base/rid;d.mkdir(parents=True)
+            a.write_private(d/"receiver-center-sub.log",b"original")
+            a.write_json(d/"state.json",dict(id=rid,status="completed",sender_started="2026-12-29T01:02:03+01:00",
+                settings={"targets":[{"pair":"center-sub","ip":D["ip"]}]},
+                receiver_identities={"center-sub":D},warnings=[],analysis={"receiver_logs":{"center-sub":{"status":"unavailable"}}}))
+            with patch.object(a,"collect_log",AsyncMock(return_value=({"status":"decoded","attempts":[{}]},LOG,LOG))):
+                result=await runner.refetch(rid,"center-sub",D)
+                with self.assertRaises(ValueError):await runner.refetch(rid,"center-sub",{**D,"uuid":"other"})
+                await runner.refetch(rid,"center-sub",D)
+                await runner.refetch(rid,"center-sub",D)
+                with self.assertRaises(ValueError):await runner.refetch(rid,"center-sub",D)
+            self.assertEqual(result["analysis"]["receiver_logs"]["center-sub"]["status"],"unavailable")
+            self.assertEqual((d/"receiver-center-sub.log").read_bytes(),b"original")
+            self.assertEqual((d/"receiver-refetch-center-sub-1-decoded.log").read_bytes(),LOG)
+            self.assertEqual(len(runner.read(rid)["analysis"]["refetched_logs"]["center-sub"]),3)
+            with zipfile.ZipFile(d/"evidence.zip") as z:
+                self.assertEqual(z.read("receiver-center-sub.log"),b"original")
+                self.assertIn("receiver-refetch-center-sub-3-decoded.log",z.namelist())
+
+    def test_matrix_validation_and_independent_signal_check(self):
+        import math
+        from openwiim_lab import multi_wire,pcm_matrix
+        target=dict(ip=D["ip"],pair="front")
+        matrix=pcm_matrix.preset("theater")
+        self.assertEqual(a.MultiSettings(targets=[target],engine="v4",matrix=matrix).matrix,matrix)
+        with self.assertRaises(ValidationError):a.MultiSettings(targets=[target],engine="v3",matrix=matrix)
+        with self.assertRaises(ValidationError):a.MultiSettings(targets=[target],engine="v4",matrix={})
+        # Generate the expected LFE+front continuous signals separately from the analyzer.
+        out=bytearray()
+        for i in range(48000):
+            v=[round(1642*math.sin(2*math.pi*f*i/48000)) for f in (440,660,80)]
+            out+=struct.pack("<hh",round((v[0]+v[2])/2),round((v[1]+v[2])/2))
+        prefix=bytes(out)*8
+        self.assertTrue(multi_wire.check_diagnostic(prefix,"front",{"pattern":"continuous","matrix":matrix})["verified"])
+        self.assertFalse(multi_wire.check_diagnostic(prefix,"center-sub",{"pattern":"continuous","matrix":matrix})["verified"])
+        # Silence or swapped payload must fail independent verification.
+        self.assertFalse(multi_wire.check_diagnostic(bytes(len(prefix)),"front",{"pattern":"continuous","matrix":matrix})["verified"])

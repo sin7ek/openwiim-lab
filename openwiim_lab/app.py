@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__, network, controls
 from .catalog import COMMANDS, entries
@@ -49,6 +49,12 @@ class GroupEdit(Target):
 
 class SyslogTarget(Target):
     refresh: bool = False
+
+
+class RefetchLog(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pair: Literal["single","front","center-sub","surround","height"]
+    confirm: bool = False
 
 
 class GroupRequest(Target):
@@ -688,7 +694,7 @@ def create_app(db_path=None):
 
     @app.get("/api/audio-tests/runs/{rid}/logs/{name}")
     async def audio_test_log(rid: str,name: str,q: str = "",limit: int = 250):
-        if name not in maintenance.RUN_LOGS and not (name in audio_tests.FILES and name.startswith(("capture-","receiver-decoded-")) and name.endswith(".log")):
+        if name not in maintenance.RUN_LOGS and not (name in audio_tests.FILES and name.startswith(("capture-","receiver-decoded-","receiver-refetch-")) and name.endswith(".log") and (not name.startswith("receiver-refetch-") or name.endswith("-decoded.log"))):
             raise HTTPException(404,"Unknown text log.")
         try:
             path = audio_runner.file(rid,name)
@@ -744,6 +750,19 @@ def create_app(db_path=None):
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
         return {"stop_requested":True,"note":"Allow Master V2 to clean up; verify receiver grouping in WiiM Home."}
+
+    @app.post("/api/audio-tests/runs/{rid}/refetch-log")
+    async def audio_test_refetch(rid: str, req: RefetchLog):
+        if not audio_runner.enabled or not req.confirm:
+            raise HTTPException(403,"Enable audio tests and confirm a later diagnostic archive.")
+        async with lock:
+            ensure_idle()
+            try:
+                expected=audio_runner.refetch_target(rid,req.pair)
+                device=await research_identity(expected["ip"])
+                return await audio_runner.refetch(rid,req.pair,device)
+            except (ValueError,OSError) as exc:
+                raise HTTPException(400,str(exc)) from exc
 
     @app.get("/api/audio-tests/runs/{rid}/files/{name}")
     async def audio_test_file(rid: str,name: str):
