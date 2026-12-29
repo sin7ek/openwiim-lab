@@ -1,5 +1,9 @@
 import importlib.util
 import hashlib
+import shutil
+import struct
+import subprocess
+import wave
 import os
 from pathlib import Path
 import tempfile
@@ -103,4 +107,79 @@ class V7Tests(unittest.TestCase):
             self.assertEqual(result["live_delivery"]["native_queue_frames"],4096)
             self.assertEqual(result["live_delivery"]["blocks"],s.total//v.BLOCK)
             self.assertEqual(result["ring"]["committed_bytes_per_peer"],[s.total*4]*2)
+            for route in result["routes"]:self.assertEqual(got[route["pair"]].hexdigest(),route["expected_sha256"])
+
+    def test_rotation_validation_and_commands(self):
+        for opts in (dict(rotation_mode="pairs"),dict(source="live",rotation_mode="pairs",live_backend="fixture"),
+                     dict(source="media",rotation_seconds=True),dict(source="media",rotation_mode="pairs",rotation_seconds=8),
+                     dict(source="live",live_backend="pulse-monitor",capture_target="sink.monitor"),
+                     dict(source="live",live_backend="pulse-monitor",capture_target="mic",rotation_mode="pairs")):
+            with self.assertRaises(ValueError):cfg(**opts)
+        c=cfg(source="live",rotation_mode="pairs",live_backend="pulse-monitor",capture_target="openwiim_radio.monitor")
+        self.assertEqual(v.capture_command(c),["parec","--device=openwiim_radio.monitor","--raw","--format=s16le","--rate=48000","--channels=2"])
+        self.assertEqual(v.capture_command(cfg(source="live",rotation_mode="channels",live_backend="alsa",capture_target="hw:0,0"))[-1],"2")
+        self.assertIn("FL,FR",v.capture_command(cfg(source="live",rotation_mode="pairs",live_backend="pipewire",capture_target="sink")))
+        self.assertEqual(c["matrix"]["center-sub"][1][2],1)
+
+    def test_rotation_boundary_and_order(self):
+        for mode,expected in (("pairs",[(0,1),(6,7)]),("channels",[(0,),(1,),(6,),(7,)])):
+            c=cfg(source="live",rotation_mode=mode,rotation_seconds=1)
+            c["targets"].reverse()
+            r=v.Rotation(c)
+            self.assertEqual(r.order,expected)
+            r.frames=v.RATE-2
+            raw=struct.pack("<12h",1000,2000,1100,2100,1200,2200,1300,2300,1400,2400,1500,2500)
+            out=list(struct.iter_unpack("<8h",r.process(raw)))
+            for i,row in enumerate(out):
+                active=expected[int(i>=2)]
+                for ch,x in enumerate(row):
+                    value=0
+                    if ch in active:
+                        value=round((1500+i*100 if len(active)==1 else 1000+i*100+1000*active.index(ch))*r.gain)
+                    self.assertEqual(x,value)
+            self.assertEqual(r.report()["switches"],1)
+            self.assertEqual(r.report()["stereo_sha256"],hashlib.sha256(raw).hexdigest())
+            self.assertTrue(all(row[3]==0 for row in out))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"local media tools")
+    def test_local_flac_rotation_ring_end_to_end(self):
+        # Synthetic counter (not music). Real FLAC decode, paced producer, ring and
+        # independent expected stereo routing across non-block-aligned handoffs.
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);result={}
+            raw=b"".join(struct.pack("<hh",i%2000-1000,2000-i%3000) for i in range(8*v.RATE))
+            with wave.open(str(root/"test.wav"),"wb") as w:
+                w.setnchannels(2);w.setsampwidth(2);w.setframerate(v.RATE);w.writeframes(raw)
+            subprocess.run(["ffmpeg","-v","error","-nostdin","-i",str(root/"test.wav"),str(root/"test.flac")],check=True)
+            c=cfg(source="media",rotation_mode="pairs",rotation_seconds=1,prebuffer_blocks=4)
+            s=v.Source(c,str(root/"test.flac"));bridge=s.prepare(c,root,result)
+            s.before_release()
+            got={p:hashlib.sha256() for p in s.hashes}
+            positions={p:0 for p in got}
+            expected={p:bytearray() for p in got}
+            for i,(l,r) in enumerate(struct.iter_unpack("<hh",raw)):
+                active="front" if (i//v.RATE)%2==0 else "height"
+                for p in expected:
+                    expected[p].extend(struct.pack("<hh",round(l*s.rotation.gain),round(r*s.rotation.gain)) if p==active else b"\0"*4)
+            deadline=time.monotonic()+15
+            try:
+                while min(positions.values())<s.total*4 and time.monotonic()<deadline:
+                    if s.error:self.fail(s.error)
+                    ready=(bridge/"ready").stat().st_size
+                    for i,p in enumerate(got):
+                        pos=positions[p]
+                        if pos<ready:
+                            with (bridge/(p+".pcm")).open("rb") as f:
+                                data=os.pread(f.fileno(),v.v6.BYTES,pos%v.v6.RING_BYTES)
+                            self.assertEqual(data,expected[p][pos:pos+len(data)])
+                            got[p].update(data)
+                            positions[p]+=len(data)
+                            os.truncate(root/"acks"/str(i),positions[p])
+                    if min(positions.values())==ready:time.sleep(.002)
+                s.thread.join(4)
+            finally:s.finalize()
+            self.assertTrue(result["input"]["complete"],s.error)
+            self.assertEqual(result["rotation"]["switches"],7)
+            self.assertEqual(result["rotation"]["stereo_sha256"],hashlib.sha256(raw).hexdigest())
+            self.assertEqual(result["live_delivery"]["backend"],"media-paced")
             for route in result["routes"]:self.assertEqual(got[route["pair"]].hexdigest(),route["expected_sha256"])

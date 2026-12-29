@@ -680,3 +680,30 @@ buffers again after a failure. No new automatic adaptation, ASRC,
 receiver buffer control, loss concealment or reconnect is implemented.
 The two capacities cannot be added to infer end-to-end delay.
 Smaller buffers are experimental even if offline tests pass.
+
+
+### V7.2 — listening rotation
+
+Optional config `rotation_mode: "pairs" | "channels"` and
+`rotation_seconds: 1 | 2 | 4 | 8` (default 2) for `source: "media"`
+(local WAV/FLAC) or `source: "live"` (stereo FIFO, ALSA, PipeWire, or
+`live_backend: "pulse-monitor"` with an explicit local `.monitor` target).
+Requires at least two selected slots. Media rotation decodes/resamples
+to stereo 48 kHz signed 16-bit little-endian and is paced on an absolute
+host monotonic timeline. Live inputs use source delivery. Mono is the
+average of stereo L/R. Rotate only among selected pairs in canonical
+FL/FR, C, SL/SR, HL/HR order, or each of FL FR C SL SR HL HR separately.
+A slot is switched at an exact sample index even inside a 1024-frame block.
+The source is continuous; inactive logical channels carry zeros, no
+LFE test or silence fill for data loss. Fixed −18 dB source trim precedes
+the existing matrix and gains/delays. Without explicit matrix a rotation
+uses unity fronts and dual-mono center; custom matrices still apply.
+Rotation off preserves the previous eight-channel paths.
+No fade, source loop, automatic rejoin or new protocol/codec.
+
+The rotation report contains decoded stereo SHA-256, frame count, slot
+order and number of handoffs, source trim and media format, plus existing
+delivery, ring, per-receiver payload digests, captured wire and log
+evidence. A synthetic FLAC ring test verifies exact independently
+calculated output samples; neither receiver timing nor audible
+handoff smoothness is established offline.

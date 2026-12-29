@@ -3,11 +3,13 @@
 import argparse
 import array
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -19,11 +21,16 @@ spec=importlib.util.spec_from_file_location("mv6",Path(__file__).with_name("mast
 v6=importlib.util.module_from_spec(spec);spec.loader.exec_module(v6)
 v3,v2,v4=v6.v3,v6.v2,v6.v4
 RATE,BLOCK=v6.RATE,v6.BLOCK
-VERSION="7.1.0-experimental"
+VERSION="7.2.0-experimental"
+ROTATION_AVAILABLE=True
+ROTATION_SECONDS=(1,2,4,8)
+PAIR_CHANNELS={"front":(0,1),"center-sub":(2,),"surround":(4,5),"height":(6,7)}
+ROTATION_GAIN_DB=-18
+
 # Capability marker for the Lab UI (both settings must reach the native build).
 LATENCY_SWEEP_AVAILABLE=True
 PREBUFFERS=(1,2,4,8,16,32,64)
-BACKENDS=("fifo","fixture","alsa","pipewire")
+BACKENDS=("fifo","fixture","alsa","pipewire","pulse-monitor")
 TARGET=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:,+-]{0,127}\Z")
 
 
@@ -39,15 +46,32 @@ def settings(raw):
         raise ValueError("Choose 2048, 4096 or 8192 virtual queue frames")
     if backend not in BACKENDS:
         raise ValueError("Invalid live backend")
+    mode=raw.pop("rotation_mode","off")
+    interval=raw.pop("rotation_seconds",2)
+    if mode not in ("off","pairs","channels") or type(interval) is not int or interval not in ROTATION_SECONDS:
+        raise ValueError("Invalid listening rotation")
+    if mode!="off" and "matrix" not in raw:
+        matrix=v4.pcm_matrix.preset()
+        matrix["center-sub"]=[[0,0,1,0,0,0,0,0],[0,0,1,0,0,0,0,0]]
+        raw["matrix"]=matrix
     cfg=v6.settings(raw)
+    if mode!="off":
+        if cfg["source"] not in ("live","media") or backend=="fixture":
+            raise ValueError("Listening rotation requires local media or stereo live PCM")
+        if interval>=cfg["seconds"]:raise ValueError("Rotation interval must be shorter than the run")
+        if len(rotation_order(cfg,mode))<2:
+            raise ValueError("Listening rotation requires at least two selected slots")
     if backend!="fifo" and cfg["source"]!="live":
         raise ValueError("Capture backend requires live source")
-    if backend in ("alsa","pipewire"):
+    if backend in ("alsa","pipewire","pulse-monitor"):
         if not isinstance(target,str) or not TARGET.fullmatch(target):
-            raise ValueError("Explicit local ALSA PCM or PipeWire target required")
+            raise ValueError("Explicit local capture target required")
+        if backend=="pulse-monitor" and (mode=="off" or not target.endswith(".monitor")):
+            raise ValueError("Pulse capture requires stereo rotation and an explicit .monitor source")
     elif target is not None:
         raise ValueError("This backend does not take a target")
-    return dict(cfg,live_backend=backend,capture_target=target,prebuffer_blocks=blocks,queue_frames=queue)
+    return dict(cfg,live_backend=backend,capture_target=target,prebuffer_blocks=blocks,queue_frames=queue,
+                rotation_mode=mode,rotation_seconds=interval)
 
 
 def capture_command(cfg):
@@ -56,16 +80,73 @@ def capture_command(cfg):
     if backend=="fixture":
         return [sys.executable,"-u",str(Path(__file__).resolve()),"fixture","--seconds",str(cfg["seconds"])]
     target=cfg["capture_target"]
-    if backend in ("alsa","pipewire") and (not isinstance(target,str) or not TARGET.fullmatch(target)):
+    if backend in ("alsa","pipewire","pulse-monitor") and (not isinstance(target,str) or not TARGET.fullmatch(target)):
         raise ValueError("Explicit local capture target required")
+    stereo=cfg.get("rotation_mode","off")!="off"
+    channels="2" if stereo else "8"
+    if backend=="pulse-monitor":
+        if not stereo or not target.endswith(".monitor"):raise ValueError("Explicit stereo monitor required")
+        return ["parec","--device="+target,"--raw","--format=s16le","--rate=48000","--channels=2"]
     if backend=="alsa":
-        return ["arecord","-q","--fatal-errors","-D",target,"-t","raw","-f","S16_LE","-r","48000","-c","8"]
+        return ["arecord","-q","--fatal-errors","-D",target,"-t","raw","-f","S16_LE","-r","48000","-c",channels]
     if backend=="pipewire":
         # Raw stdout on the NUC (little-endian); explicitly request the layout.
         # PipeWire may perform format conversion: no claim about hardware order.
-        return ["pw-cat","--record","--target",target,"--rate","48000","--channels","8",
-                "--format","s16","--channel-map","FL,FR,FC,LFE,SL,SR,TFL,TFR","-"]
+        return ["pw-cat","--record","--target",target,"--rate","48000","--channels",channels,
+                "--format","s16","--channel-map","FL,FR" if stereo else "FL,FR,FC,LFE,SL,SR,TFL,TFR","-"]
     raise ValueError("FIFO does not start a child process")
+
+
+def rotation_order(cfg,mode):
+    chosen={t["pair"] for t in cfg["targets"]}
+    pairs=[channels for pair,channels in PAIR_CHANNELS.items() if pair in chosen]
+    return pairs if mode=="pairs" else [(ch,) for pair in pairs for ch in pair]
+
+
+class Rotation:
+    """One continuous stereo timeline, hard handoff at exact frame boundaries."""
+    def __init__(self,cfg):
+        self.mode=cfg["rotation_mode"]
+        self.order=rotation_order(cfg,self.mode)
+        self.slot_frames=cfg["rotation_seconds"]*RATE
+        self.gain=10**(ROTATION_GAIN_DB/20)
+        self.digest=hashlib.sha256()
+        self.frames=0
+
+    def process(self,raw):
+        if len(raw)%4:raise ValueError("Partial stereo frame")
+        samples=array.array("h");samples.frombytes(raw)
+        if sys.byteorder!="little":samples.byteswap()
+        count=len(samples)//2
+        out=array.array("h",[0])*(8*count)
+        offset=0
+        while offset<count:
+            frame=self.frames+offset
+            channels=self.order[(frame//self.slot_frames)%len(self.order)]
+            length=min(count-offset,self.slot_frames-frame%self.slot_frames)
+            stop=offset+length
+            if len(channels)==2:
+                for side,ch in enumerate(channels):
+                    out[8*offset+ch:8*stop:8]=array.array("h",
+                        (round(v*self.gain) for v in samples[2*offset+side:2*stop:2]))
+            else:
+                mono=array.array("h",(round((samples[2*i]+samples[2*i+1])*.5*self.gain)
+                                      for i in range(offset,stop)))
+                out[8*offset+channels[0]:8*stop:8]=mono
+            offset=stop
+        self.digest.update(raw)
+        self.frames+=count
+        if sys.byteorder!="little":out.byteswap()
+        return out.tobytes()
+
+    def report(self):
+        return dict(mode=self.mode,slot_seconds=self.slot_frames/RATE,
+                    order=["/".join(v4.CHANNELS[ch] for ch in slot) for slot in self.order],
+                    source_frames=self.frames,source_channels=2,source_gain_db=ROTATION_GAIN_DB,
+                    stereo_sha256=self.digest.hexdigest(),
+                    switches=max(0,(self.frames-1)//self.slot_frames),
+                    transition="Hard sample boundary before matrix/gain/delay; no restart or fade.",
+                    limitations="No independent LFE signal. Payload continuity is not acoustic sync; DSP delays, levels and speaker placement affect handoff.")
 
 
 class Delivery:
@@ -116,14 +197,59 @@ class Source(v6.Source):
         super().__init__(cfg,path)
         self.capture=None;self.capture_status=None;self.delivery=Delivery()
         self.released=threading.Event()
+        self.rotation=Rotation(cfg) if cfg["rotation_mode"]!="off" else None
+        self.media_anchor=None
+        self.media_format=None
+        if self.rotation and cfg["source"]=="media":
+            fmt=Path(self.path).suffix.lower()[1:]
+            probe=subprocess.run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-f",fmt,
+                "-show_entries","stream=channels,sample_rate,channel_layout,duration:format=duration",
+                "-select_streams","a:0","-of","json",self.path],capture_output=True,check=True,timeout=10)
+            meta=json.loads(probe.stdout)
+            streams=meta.get("streams",[])
+            if len(streams)!=1:raise ValueError("Expected one selected audio stream")
+            info=streams[0]
+            channels=info.get("channels",0)
+            if not 1<=channels<=8 or (channels>2 and info.get("channel_layout") in (None,"","unknown")):
+                raise ValueError("Rotation media needs mono/stereo or a known 3–8 channel layout")
+            duration=info.get("duration") or meta.get("format",{}).get("duration")
+            if duration not in (None,"N/A") and float(duration)<cfg["seconds"]:
+                raise ValueError("Local audio file is shorter than requested duration")
+            self.media_format={k:info.get(k) for k in ("channels","sample_rate","channel_layout")}
+
+    def media_pipe(self):
+        if not self.rotation:return super().media_pipe()
+        return subprocess.Popen(["ffmpeg","-v","error","-nostdin","-protocol_whitelist","file,pipe",
+            "-f",Path(self.path).suffix.lower()[1:],"-i",self.path,"-map","0:a:0","-t",str(self.cfg["seconds"]),
+            "-ac","2","-ar",str(RATE),"-c:a","pcm_s16le","-f","s16le","pipe:1"],
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+
+    def read_stereo(self,fd):
+        buf=bytearray();deadline=time.monotonic()+10
+        while len(buf)<BLOCK*4:
+            if self.stop.is_set():raise RuntimeError("Input cancelled")
+            if time.monotonic()>deadline:raise TimeoutError("Stereo PCM input stalled or missing writer")
+            if not select.select([fd],[],[],.1)[0]:continue
+            try:chunk=os.read(fd,BLOCK*4-len(buf))
+            except BlockingIOError:continue
+            if not chunk:
+                if self.live and self.path!="-" and self.frames==0 and not buf:
+                    self.stop.wait(.05);continue
+                raise EOFError("Stereo PCM ended before requested duration")
+            buf.extend(chunk)
+        if self.media_format is not None:
+            if self.media_anchor is None:self.media_anchor=time.monotonic()
+            if self.stop.wait(max(0,self.media_anchor+self.frames/RATE-time.monotonic())):
+                raise RuntimeError("Input cancelled")
+        return self.rotation.process(buf)
     def read_block(self,fd):
         if self.backend!="fifo":
             if self.capture is None:
                 self.capture=subprocess.Popen(capture_command(self.cfg),stdin=subprocess.DEVNULL,
                                                stdout=subprocess.PIPE,stderr=None)
             fd=self.capture.stdout.fileno()
-        raw=super().read_block(fd)
-        if self.live:
+        raw=self.read_stereo(fd) if self.rotation else super().read_block(fd)
+        if self.live or self.rotation:
             # Snapshot before this new block is published; the largest pending
             # lead is on the slowest peer, not the receiver's render buffer.
             lead=fastest=None
@@ -170,7 +296,10 @@ class Source(v6.Source):
         print(f"MV7 INPUT READY frames={self.frames}",flush=True)
     def finalize(self):
         super().finalize()
-        self.result["live_delivery"]=dict(self.delivery.report(),backend=self.backend,
+        if self.rotation:
+            self.result["rotation"]=dict(self.rotation.report(),media_input=self.media_format)
+        self.result["live_delivery"]=dict(self.delivery.report(),
+            backend="media-paced" if self.media_format is not None else self.backend,
             target_prebuffer_frames=self.cfg["prebuffer_blocks"]*BLOCK,
             observed_prebuffer_frames=self.result.get("prebuffer_frames"),
             prebuffer_wait_ms=self.result.get("prebuffer_wait_ms"),capture_exit_code=self.capture_status,
@@ -217,7 +346,7 @@ def main():
         sender_pass=False,receiver_audio_verified=False,receiver_sync_verified=False,join_attempted=False)
     try:
         source=Source(cfg,args.input)
-        if cfg["live_backend"] in ("alsa","pipewire") and not shutil.which(capture_command(cfg)[0]):
+        if cfg["live_backend"] in ("alsa","pipewire","pulse-monitor") and not shutil.which(capture_command(cfg)[0]):
             raise RuntimeError("Capture tool not installed")
         with tempfile.TemporaryDirectory(prefix="master-v7-") as directory:
             work=Path(directory)
@@ -235,7 +364,7 @@ def main():
         result.update(error_type=type(exc).__name__,error=str(exc),sender_pass=False)
         print("Experiment failed:",str(exc),file=sys.stderr)
     v2.report_write(args.report,result)
-    print(json.dumps({k:result.get(k) for k in ("version","sender_pass","prepare_pass","error","expected_frames","live_delivery")},indent=2))
+    print(json.dumps({k:result.get(k) for k in ("version","sender_pass","prepare_pass","error","expected_frames","live_delivery","rotation")},indent=2))
     return 0 if result.get("sender_pass") or result.get("prepare_pass") else 1
 
 if __name__=="__main__":sys.exit(main())
