@@ -665,3 +665,30 @@ hashes and sampled timing, while raw captures stay local. Start with a
 compares captured payload with the processed source digest, not a tone
 prediction. No real-time HDMI input, adaptive clock conversion, receiver
 audio/sync measurement or Android/WiiM mixed playback has been verified.
+
+
+## Live input latency pilot (V7, Lab 0.13)
+
+Update both Lab and the experimental master in System & updates. Select V7,
+Live PCM and Automatic paced diagnostic to run a separate realtime input
+process without manually starting a FIFO. Start at 120 seconds and 32
+prebuffer blocks, compare 16 and 8 only after a pass. Existing V6 remains
+the reference. View delivery/lead metrics and export the compact summary ZIP.
+
+To capture an eight-channel local audio source, choose ALSA (install
+`alsa-utils`, inspect sources with `arecord -L`) or PipeWire (install
+`pipewire-bin`, inspect local graph with `wpctl status` if available).
+Explicit target only; confirm actual channel order and level before playback.
+The graph may perform format conversion. There is no implicit default
+microphone, indefinite mode, latency guarantee, clock correction or automatic
+rejoin. The V7 engine still routes PCM to the WiiM receivers.
+
+For separate **offline** LC3plus HR latency research:
+```bash
+.venv/bin/python -m openwiim_lab.lc3plus --bench-low-latency --seconds 2
+```
+Measures 2.5, 5 and 10 ms frame configurations, equal 160 kbit/s per mono
+channel, eight independent encoder/decoder pairs, local execution times,
+codec-reported algorithmic delay and decode/channel-isolation checks.
+It does not measure network/DAC latency or establish codec negotiation;
+the native Rust receiver implementation remains separate.

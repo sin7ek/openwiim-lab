@@ -185,9 +185,14 @@
         <label class="check"><input id="multiLogs" type="checkbox" checked>Collect receiver syslogs</label>
       </div>
       <div class="toolbar">
-        <label>Engine<select id="multiEngine"><option value="v4">V4 · input + DSP</option><option value="v5">V5 · long PCM soak</option><option value="v6">V6 · bounded live PCM</option><option value="v3">V3 · reference</option></select></label>
+        <label>Engine<select id="multiEngine"><option value="v4">V4 · input + DSP</option><option value="v5">V5 · long PCM soak</option><option value="v6">V6 · bounded live PCM</option><option value="v7">V7 · live latency pilot</option><option value="v3">V3 · reference</option></select></label>
         <label>Input<select id="multiSource"><option value="test">Diagnostic tones</option><option value="raw">Local 8-channel raw PCM</option><option value="media">Local WAV / FLAC</option><option value="live">Live PCM FIFO</option></select></label>
         <label id="multiInputLabel" hidden>Filename / FIFO<input id="multiInputName" placeholder="live.pcm" maxlength="128"></label>
+      </div>
+      <div class="toolbar" id="multiV7" hidden>
+        <label>Input prebuffer<select id="multiPrebuffer"><option value="8">8 blocks · 171 ms</option><option value="16">16 blocks · 341 ms</option><option value="32" selected>32 blocks · 683 ms (V6 reference)</option><option value="64">64 blocks · 1365 ms</option></select></label>
+        <label id="multiBackendLabel">Live source<select id="multiBackend"><option value="fifo">External FIFO</option><option value="fixture">Automatic paced diagnostic</option><option value="alsa">ALSA capture</option><option value="pipewire">PipeWire capture</option></select></label>
+        <label id="multiCaptureLabel" hidden>Capture target<input id="multiCaptureTarget" placeholder="hw:0,0 or PipeWire node ID/name" maxlength="128"></label>
       </div>
       <p class="subtle" id="multiInputNote"></p>
       <details id="multiMatrixPanel" open hidden><summary>PCM output routing matrix</summary>

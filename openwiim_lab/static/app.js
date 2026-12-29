@@ -393,7 +393,7 @@ function applyMatrixPreset(name){
  for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).value=String(m[p][side][i]);
 }
 function matrixPreview(){
- const enabled=["v4","v5","v6"].includes($("multiEngine").value)&&audioSetup?.matrix_available;
+ const enabled=["v4","v5","v6","v7"].includes($("multiEngine").value)&&audioSetup?.matrix_available;
  const m=enabled?matrixInput():matrixPreset("reference");
  let clipped=false,invalid=false;
  for(const p of multiPairs){
@@ -450,7 +450,8 @@ async function audioLoad(prefer=null){
  audioVolumeSelected();
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;audioOptions();
- $("multiReady").textContent=r.v6_available?"Master V6 · bounded live PCM up to 60 min":r.v5_available?"Master V5 · up to 60 min diagnostics":r.matrix_available?"Master V4.1 · channel matrix available":r.v4_available?"Master V4 available · update for channel matrix":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
+ $("multiReady").textContent=r.v7_available?"Master V7 · live input latency pilot":r.v6_available?"Master V6 · bounded live PCM up to 60 min":r.v5_available?"Master V5 · up to 60 min diagnostics":r.matrix_available?"Master V4.1 · channel matrix available":r.v4_available?"Master V4 available · update for channel matrix":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
+ if(!r.v7_available&&$("multiEngine").value==="v7")$("multiEngine").value=r.v6_available?"v6":"v4";
  if(!r.v6_available&&$("multiEngine").value==="v6")$("multiEngine").value=r.v5_available?"v5":"v4";
  if(!r.v5_available&&$("multiEngine").value==="v5")$("multiEngine").value="v4";
  if(!r.v4_available)$("multiEngine").value="v3";
@@ -504,6 +505,15 @@ function audioRender(r){
     rows.push(["Maximum outstanding PCM",diagNumber(100*ring.max_outstanding_bytes/ring.capacity_bytes_per_peer)+"%"]);
     rows.push(["Producer backpressure (events / max ms)",ring.producer_backpressure_events+" / "+diagNumber(ring.max_backpressure_wait_ms)]);
     rows.push(["Bytes accepted by TCP per pair",(ring.committed_bytes_per_peer||[]).join(" / ")]);
+  }
+  const delivery=r.analysis?.sender?.live_delivery;
+  if(delivery){
+    rows.push(["V7 source / codec",delivery.backend+" / "+delivery.wire_codec]);
+    rows.push(["Observed input prebuffer (ms)",diagNumber(delivery.observed_prebuffer_frames*1000/48000)]);
+    rows.push(["Read-completion gap max (ms)",diagNumber(delivery.max_read_gap_ms)]);
+    rows.push(["Source delivery rate (frames/s; host only)",diagNumber(delivery.observed_delivery_frames_per_s)]);
+    rows.push(["Least published lead, fastest peer (ms)",delivery.min_fastest_peer_lead_frames==null?"—":diagNumber(delivery.min_fastest_peer_lead_frames*1000/48000)]);
+    rows.push(["Source drift correction",delivery.clock_correction+" · not a physical clock measurement"]);
   }
   for(const x of routing?.receivers||[]){
     rows.push([x.pair+" · "+(x.channels||[]).join("/"),x.verified?"PASS · "+x.frames+" frames":"FAIL · "+(x.error||"payload mismatch")]);
@@ -561,7 +571,7 @@ async function audioReadRun(){
  if($("audioRunSelect").value!==id)return;
  audioRender(r);
  // Refresh completed ZIP or an active run without replaying anything.
- if(!$("audioTests").hidden&&!document.hidden&&(["queued","running"].includes(r.status)||(!r.files.includes(["v5","v6"].includes(r.settings?.engine)?"summary.zip":"evidence.zip")&&["completed","failed","cancelled"].includes(r.status)&&Date.now()-Date.parse(r.finished||r.created)<15000))){
+ if(!$("audioTests").hidden&&!document.hidden&&(["queued","running"].includes(r.status)||(!r.files.includes(["v5","v6","v7"].includes(r.settings?.engine)?"summary.zip":"evidence.zip")&&["completed","failed","cancelled"].includes(r.status)&&Date.now()-Date.parse(r.finished||r.created)<15000))){
   stopAudioPoll();audioTimer=setTimeout(()=>{if(audioPolling)return;audioPolling=true;audioReadRun().catch(e=>status(e.message,true)).finally(()=>audioPolling=false)},1500);
  }
 }
@@ -590,10 +600,11 @@ function multiOptions(){
  const v5=$("multiEngine").value==="v5"&&audioSetup?.v5_available;
  const v4=$("multiEngine").value==="v4"&&audioSetup?.v4_available;
  const v6=$("multiEngine").value==="v6"&&audioSetup?.v6_available;
- const input=v4||v6;
+ const v7=$("multiEngine").value==="v7"&&audioSetup?.v7_available;
+ const input=v4||v6||v7;
  const dsp=input||v5;
- for(const o of $("multiSeconds").options||[])o.disabled=Number(o.value)>120&&!v5&&!v6;
- if(Number($("multiSeconds").value)>120&&!v5&&!v6)$("multiSeconds").value="120";
+ for(const o of $("multiSeconds").options||[])o.disabled=Number(o.value)>120&&!v5&&!v6&&!v7;
+ if(Number($("multiSeconds").value)>120&&!v5&&!v6&&!v7)$("multiSeconds").value="120";
  for(let i=0;i<8;i++){$("multiDelay"+i).disabled=!!v5;if(v5)$("multiDelay"+i).value="0";}
  if(!input)$("multiSource").value="test";
  $("multiSource").disabled=!input;
@@ -602,31 +613,48 @@ function multiOptions(){
  for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).disabled=!dsp||!audioSetup?.matrix_available;
  matrixPreview();
  const external=input&&$("multiSource").value!=="test";
- $("multiInputLabel").hidden=!external;
+ const live=v7&&$("multiSource").value==="live";
+ $("multiV7").hidden=!v7;
+ $("multiBackendLabel").hidden=!live;
+ for(const o of $("multiBackend").options||[])o.disabled=(o.value==="alsa"&&!audioSetup?.alsa_capture_available)||(o.value==="pipewire"&&!audioSetup?.pipewire_capture_available);
+ if(!["fifo","fixture","alsa","pipewire"].includes($("multiBackend").value))$("multiBackend").value="fifo";
+ if(( $("multiBackend").value==="alsa"&&!audioSetup?.alsa_capture_available)||( $("multiBackend").value==="pipewire"&&!audioSetup?.pipewire_capture_available))$("multiBackend").value="fifo";
+ const direct=live&&$("multiBackend").value!=="fifo";
+ const capture=direct&&$("multiBackend").value!=="fixture";
+ $("multiCaptureLabel").hidden=!capture;
+ $("multiCaptureTarget").required=!!capture;
+ $("multiInputLabel").hidden=!external||direct;
  $("multiPattern").disabled=external;
- $("multiInputName").required=!!external;
- $("multiInputNote").textContent=external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):v5?"V5: repeated 8 s diagnostic, uninterrupted clock; zero delay, local large PCAPs, compact ZIP.":v6?"V6: bounded ring, live/fixed file or test signal; compact ZIP and exact byte verification.":"Test tones; gain and delay are optional in V4.";
+ $("multiInputName").required=!!external&&!direct;
+ $("multiInputNote").textContent=direct?(capture?"Explicit eight-channel local capture target; verify FL FR C LFE SL SR HL HR order and level. The audio graph may convert formats. No automatic drift correction.":"Independent realtime diagnostic process, no terminal or FIFO needed. Compare input lead and delivery timing; not acoustic latency."):external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):v5?"V5: repeated 8 s diagnostic, uninterrupted clock; zero delay, local large PCAPs, compact ZIP.":v7?"V7: bounded shared-clock run; selectable input prebuffer, no seamless reconnect.":v6?"V6: bounded ring, live/fixed file or test signal; compact ZIP and exact byte verification.":"Test tones; gain and delay are optional in V4.";
 }
 $("multiEngine").onchange=multiOptions;
 $("multiSource").onchange=multiOptions;
+$("multiBackend").onchange=multiOptions;
 $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…",async()=>{
  if(!audioSetup?.multi_available||!audioSetup?.enabled)throw Error("Enable audio tests and update Master first.");
  const targets=multiPairs.map(pair=>({pair,ip:$("multi-"+pair).value,join_mode:$("multi-join-"+pair).value,header:$("multi-header-"+pair).value})).filter(t=>t.ip);
  if(!targets.length||new Set(targets.map(t=>t.ip)).size!==targets.length)throw Error("Select distinct receivers for at least one pair.");
  const engine=$("multiEngine").value;
+ if(engine==="v7"&&!audioSetup.v7_available)throw Error("Update Master for V7.");
  if(engine==="v6"&&!audioSetup.v6_available)throw Error("Update Master for V6.");
  if(engine==="v5"&&!audioSetup.v5_available)throw Error("Update Master for V5.");
  if(engine==="v4"&&!audioSetup.v4_available)throw Error("Update Master for V4.");
- const source=["v4","v6"].includes(engine)?$("multiSource").value:"test";
+ const source=["v4","v6","v7"].includes(engine)?$("multiSource").value:"test";
  const req={targets,seconds:Number($("multiSeconds").value),pattern:$("multiPattern").value,receiver_log:$("multiLogs").checked,confirm:true,engine,source};
- if(["v4","v5","v6"].includes(engine)){
+ if(["v4","v5","v6","v7"].includes(engine)){
   req.gain_db=Array.from({length:8},(_,i)=>Number($("multiGain"+i).value));
   req.delay_ms=Array.from({length:8},(_,i)=>Number($("multiDelay"+i).value));
   if(audioSetup.matrix_available){
    req.matrix=matrixInput();
    if(Object.values(req.matrix).flat(2).some(w=>!Number.isFinite(w)||Math.abs(w)>1))throw Error("Matrix coefficients must be finite values from −1 to 1.");
   }
-  if(source!=="test")req.input_name=$("multiInputName").value.trim();
+  if(engine==="v7"){
+   req.prebuffer_blocks=Number($("multiPrebuffer").value||32);
+   req.live_backend=source==="live"?$("multiBackend").value:"fifo";
+   if(["alsa","pipewire"].includes(req.live_backend))req.capture_target=$("multiCaptureTarget").value.trim();
+  }
+  if(source!=="test"&&(!req.live_backend||req.live_backend==="fifo"))req.input_name=$("multiInputName").value.trim();
  }
  if(!confirm("Start "+engine.toUpperCase()+" shared-clock PCM on "+targets.length+" standalone owned receiver(s)? Current playback can be replaced. Check volume first; external input may be full scale."))return;
  const r=await api("audio-tests/start-multi",req);

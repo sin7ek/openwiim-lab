@@ -68,6 +68,20 @@ class LongTests(unittest.TestCase):
             with p.open("r+b") as f:f.truncate(p.stat().st_size-1)
             with self.assertRaises(ValueError):long_wire.inspect(p,route,master,frames,report)
 
+    def test_v7_live_capture_validation(self):
+        target={"ip":"192.168.1.130","pair":"front"}
+        good=dict(engine="v7",source="live",live_backend="fixture",prebuffer_blocks=8,seconds=120)
+        settings=audio_tests.MultiSettings(targets=[target],**good)
+        with tempfile.TemporaryDirectory() as td:
+            self.assertIsNone(audio_tests.local_input(Path(td),settings))
+        alsa=dict(good,live_backend="alsa",capture_target="hw:0,0")
+        self.assertEqual(audio_tests.MultiSettings(targets=[target],**alsa).capture_target,"hw:0,0")
+        for opts in (dict(good,engine="v6"),dict(good,input_name="a.pcm"),
+                     dict(good,source="test"),dict(good,prebuffer_blocks=4),
+                     dict(alsa,capture_target="--help"),dict(alsa,capture_target=None),
+                     dict(alsa,capture_target="hw:0,0;foo")):
+            with self.assertRaises(ValueError):audio_tests.MultiSettings(targets=[target],**opts)
+
     def test_v5_settings_and_bundle(self):
         target={"ip":"192.168.1.130","pair":"front"}
         self.assertEqual(audio_tests.MultiSettings(targets=[target],engine="v5",seconds=3600).seconds,3600)

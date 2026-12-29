@@ -104,7 +104,7 @@ ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.a
 // V4 input and channel DSP form sends structured options, not shell commands.
 let multiRequest=null;
 ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
- if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,v5_available:true,v6_available:true,matrix_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,v5_available:true,v6_available:true,v7_available:true,alsa_capture_available:true,pipewire_capture_available:true,matrix_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
  if(path.endsWith("/audio-tests/runs"))return [savedRun];
  if(path.endsWith("/audio-tests/start-multi")){multiRequest=JSON.parse(options.body);return savedRun;}
  if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
@@ -135,6 +135,15 @@ ids.multiSource.value="live";ids.multiSource.onchange();ids.multiInputName.value
 ids.multiDelay0.value="12";ids.multiForm.onsubmit({preventDefault(){}});await flush();
 assert.equal(multiRequest.engine,"v6");assert.equal(multiRequest.source,"live");assert.equal(multiRequest.input_name,"live.pcm");assert.equal(multiRequest.seconds,3600);assert.equal(multiRequest.delay_ms[0],12);
 
+ids.multiEngine.value="v7";ids.multiEngine.onchange();
+ids.multiSource.value="live";ids.multiSource.onchange();
+ids.multiBackend.value="fixture";ids.multiBackend.onchange();
+ids.multiPrebuffer.value="8";ids.multiSeconds.value="120";
+ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(multiRequest.engine,"v7");assert.equal(multiRequest.live_backend,"fixture");assert.equal(multiRequest.prebuffer_blocks,8);assert.equal(multiRequest.input_name,undefined);
+ids.multiBackend.value="alsa";ids.multiBackend.onchange();ids.multiCaptureTarget.value="hw:0,0";
+ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(multiRequest.capture_target,"hw:0,0");assert.equal(multiRequest.input_name,undefined);
 vm.runInContext("audioRender("+JSON.stringify({...savedRun,files:["summary.zip"],settings:{engine:"v5",targets:[]}})+")",ctx);
 ids.audioSummary.click();await flush();assert(downloads.at(-1).startsWith("openwiim-summary-"));
 let refetchRequest=null;

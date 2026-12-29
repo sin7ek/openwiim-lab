@@ -126,3 +126,22 @@ V6 introduces bounded external 8-channel PCM and the long-run verifier.
 Producer input and TCP ACKs remain distinct from receiver playback;
 no hardware result or mixed Android/WiiM synchrony claimed. V5 confirmed as
 the owner's digital test baseline; no private logs or captures committed.
+
+
+### V6 external source milestone / V7 pilot
+
+A 120-second four-peer V6 live FIFO run completed 5,760,000 frames per
+receiver with all four full payload hashes matching, no missing bytes, no
+logged receiver underruns/XRUN/sync-lost lines in the matching-time sessions,
+zero virtual unserved frames and zero sender stamp glitches. Sampled common
+candidate timestamp differences were zero across all six pair combinations.
+The actual acoustic timing, hardware latency and discrete LFE remain open.
+No captures or device-specific data published.
+
+V7 adds selectable input prebuffer, direct explicit ALSA/PipeWire capture,
+automatic separately paced fixture and host source delivery/lead diagnostics.
+The 8192-frame native virtual queue and V6 PCM path remain unchanged.
+The session stays bounded to an hour. Source clock servo/ASRC, continuous
+operation with rollover, recovery, physical output calibration and Rust node
+integration remain future milestones. LC3plus HR 2.5/5/10 ms benchmark is
+offline only; actual WiiM PCM does not use this codec.

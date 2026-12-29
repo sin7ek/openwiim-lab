@@ -29,36 +29,46 @@ class Codec:
         except (OSError, AttributeError) as exc:
             raise RuntimeError("Need liblc3.so.1 with HR API (Debian: apt install liblc3-1)") from exc
 
-    def context(self, role):
-        return Context(self.lib, role)
+    def context(self, role, duration_us=10000, frame_bytes=FRAME_BYTES):
+        return Context(self.lib, role, duration_us, frame_bytes)
+
+    def algorithmic_delay(self, duration_us):
+        func=getattr(self.lib,"lc3_hr_delay_samples",None)
+        if func is None:return None
+        func.argtypes=[C.c_bool,C.c_int,C.c_int];func.restype=C.c_int
+        samples=func(True,duration_us,RATE)
+        return samples if samples>=0 else None
 
 
 class Context:
-    def __init__(self, lib, role):
+    def __init__(self, lib, role, duration_us=10000, frame_bytes=FRAME_BYTES):
+        if role not in ("encoder","decoder") or duration_us not in (2500,5000,10000) or type(frame_bytes) is not int or not 1<=frame_bytes<=400:
+            raise ValueError("Invalid HR context parameters")
         self.lib, self.role = lib, role
-        size = getattr(lib, f"lc3_hr_{role}_size")(True, 10000, RATE)
+        self.samples=RATE*duration_us//1_000_000;self.frame_bytes=frame_bytes
+        size = getattr(lib, f"lc3_hr_{role}_size")(True, duration_us, RATE)
         if not size:
-            raise RuntimeError("HR 48 kHz/10 ms not supported")
+            raise RuntimeError(f"HR 48 kHz/{duration_us/1000:g} ms not supported")
         self.memory = C.create_string_buffer(size)
-        self.handle = getattr(lib, f"lc3_hr_setup_{role}")(True, 10000, RATE, 0, self.memory)
+        self.handle = getattr(lib, f"lc3_hr_setup_{role}")(True, duration_us, RATE, 0, self.memory)
         if not self.handle:
             raise RuntimeError("Codec setup failed")
 
     def encode(self, samples):
-        if self.role != "encoder" or len(samples) != SAMPLES:
-            raise ValueError("Need 480 mono S16 samples and encoder")
-        pcm = (C.c_int16 * SAMPLES)(*samples)
-        out = C.create_string_buffer(FRAME_BYTES)
-        rc = self.lib.lc3_encode(self.handle, 0, pcm, 1, FRAME_BYTES, out)
+        if self.role != "encoder" or len(samples) != self.samples:
+            raise ValueError(f"Need {self.samples} mono S16 samples and encoder")
+        pcm = (C.c_int16 * self.samples)(*samples)
+        out = C.create_string_buffer(self.frame_bytes)
+        rc = self.lib.lc3_encode(self.handle, 0, pcm, 1, self.frame_bytes, out)
         if rc:
             raise RuntimeError(f"Encode failed: {rc}")
         return out.raw
 
     def decode(self, block):
-        if self.role != "decoder" or len(block) != FRAME_BYTES:
-            raise ValueError("Need one 200-byte block and decoder")
-        pcm = (C.c_int16 * SAMPLES)()
-        rc = self.lib.lc3_decode(self.handle, block, FRAME_BYTES, 0, pcm, 1)
+        if self.role != "decoder" or len(block) != self.frame_bytes:
+            raise ValueError(f"Need one {self.frame_bytes}-byte block and decoder")
+        pcm = (C.c_int16 * self.samples)()
+        rc = self.lib.lc3_decode(self.handle, block, self.frame_bytes, 0, pcm, 1)
         return rc, pcm
 
 
@@ -87,6 +97,57 @@ def self_test(codec):
             "elapsed_s": round(time.perf_counter()-start, 4),
             "pass": all(r["pass"] for r in results),
             "limitations": "Synthetic offline roundtrip; no actual receiver acceptance or channel mapping."}
+
+
+def benchmark(codec, seconds=2):
+    """Eight independent mono HR contexts at equal 160 kbit/s/channel.
+    
+    CPU wall time includes Python/ctypes overhead; no audio device or network.
+    """
+    if type(seconds) is not int or not 1<=seconds<=10:
+        raise ValueError("Benchmark duration must be 1–10 seconds")
+    rows=[]
+    for duration in (2500,5000,10000):
+        n=RATE*duration//1_000_000
+        size=duration*160_000//8_000_000
+        row=dict(frame_ms=duration/1000,samples_per_frame=n,bytes_per_mono_frame=size,
+                 channels=8,payload_mbit_s=1.28)
+        try:
+            enc=[codec.context("encoder",duration,size) for _ in range(8)]
+            dec=[codec.context("decoder",duration,size) for _ in range(8)]
+            # Seven distinct low-level diagnostic sine generators, one silent
+            # channel. No wall time is spent generating signals in the codec loop.
+            inputs=[[int(1200*math.sin(2*math.pi*(400+100*c)*j/RATE)) if c!=7 else 0
+                     for j in range(RATE)] for c in range(8)]
+            timings=[];peaks=[0]*8;errors=0
+            for i in range(seconds*RATE//n):
+                start_index=(i*n)%RATE
+                blocks=[x[start_index:start_index+n] for x in inputs]
+                start=time.perf_counter_ns()
+                encoded=[e.encode(b) for e,b in zip(enc,blocks)]
+                decoded=[d.decode(b) for d,b in zip(dec,encoded)]
+                timings.append(time.perf_counter_ns()-start)
+                for c,(rc,pcm) in enumerate(decoded):
+                    errors+=rc!=0
+                    if i>=10:peaks[c]=max(peaks[c],max(map(abs,pcm)))
+            delay=codec.algorithmic_delay(duration)
+            sorted_times=sorted(timings);average=sum(timings)/len(timings)/1e6
+            row.update(status="measured",delay_samples=delay,
+                       algorithmic_delay_ms=delay*1000/RATE if delay is not None else None,
+                       avg_8ch_roundtrip_ms=average,
+                       p95_8ch_roundtrip_ms=sorted_times[math.ceil(.95*len(timings))-1]/1e6,
+                       max_8ch_roundtrip_ms=max(timings)/1e6,
+                       average_frame_budget_percent=100*average/(duration/1000),
+                       decode_errors=errors,decoded_peak_s16=peaks,
+                       pass_=errors==0 and min(peaks[:7])>500 and peaks[7]<20)
+            row["pass"]=row.pop("pass_")
+        except RuntimeError as exc:
+            row.update(status="unsupported_or_failed",error=str(exc),pass_=False)
+            row["pass"]=row.pop("pass_")
+        rows.append(row)
+    return {"codec":"liblc3 HR candidate","sample_rate":RATE,"bitrate_per_channel":160000,
+            "results":rows,"pass":all(r["pass"] for r in rows),
+            "limitations":"Codec-library delay only; excludes frame acquisition, capture, network, jitter buffers, render and DAC. No WiiM negotiation or Rust-node transport verified."}
 
 
 def inspect(codec, path):
@@ -133,11 +194,14 @@ def inspect(codec, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pcap", type=Path, help="Local classic Ethernet PCAP (64 MiB/100k packets max)")
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument("--pcap", type=Path, help="Local classic Ethernet PCAP (64 MiB/100k packets max)")
+    group.add_argument("--bench-low-latency",action="store_true",help="Offline 8-channel HR benchmark at 2.5/5/10 ms")
+    parser.add_argument("--seconds",type=int,default=2,help="Benchmark audio duration per frame size (1–10 s)")
     args = parser.parse_args()
     try:
         codec = Codec()
-        report = inspect(codec, args.pcap) if args.pcap else self_test(codec)
+        report = inspect(codec,args.pcap) if args.pcap else benchmark(codec,args.seconds) if args.bench_low_latency else self_test(codec)
     except (RuntimeError, ValueError, OSError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(report, indent=2))

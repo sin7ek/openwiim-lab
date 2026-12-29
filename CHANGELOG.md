@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 — Live latency pilot (experimental)
+
+- V7: adjustable input prebuffer, independent automatic realtime fixture, explicit ALSA/PipeWire capture, FIFO, input delivery/peer lead telemetry. Existing V6 engine and 48 kHz PCM transport preserved.
+- V7 uses per-peer PCAP verification, compact ZIP and syslog collection; no automatic reconnect, drift correction or indefinite session yet. Hardware capture/shorter prebuffer require local validation.
+- Offline LC3plus HR benchmark tests 2.5/5/10 ms at 160 kbit/s/channel; does not change WiiM transport or prove Rust node interop.
+
 ## 0.12.0 — Bounded live PCM (experimental)
 
 - V6 engine: local raw/WAV/FLAC/FIFO or diagnostic source, up to 60 minutes, gain, delay and matrix.
