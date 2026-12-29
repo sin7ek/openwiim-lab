@@ -60,6 +60,9 @@ class LongTests(unittest.TestCase):
             self.assertTrue(result["verified"]);self.assertEqual(result["frames"],frames)
             self.assertEqual(len(timing),13)
             self.assertGreater(len(meta),1)
+            external=dict(report,settings=dict(report["settings"],source="live"),input={"complete":True})
+            self.assertTrue(long_wire.inspect(p,route,master,frames,external)[0]["verified"])
+            self.assertFalse(long_wire.inspect(p,route,master,frames,dict(external,input={"complete":False}))[0]["verified"])
             bad=long_wire.inspect(p,dict(route,expected_sha256="0"*64),master,frames,report)[0]
             self.assertFalse(bad["verified"])
             with p.open("r+b") as f:f.truncate(p.stat().st_size-1)
@@ -68,6 +71,7 @@ class LongTests(unittest.TestCase):
     def test_v5_settings_and_bundle(self):
         target={"ip":"192.168.1.130","pair":"front"}
         self.assertEqual(audio_tests.MultiSettings(targets=[target],engine="v5",seconds=3600).seconds,3600)
+        self.assertEqual(audio_tests.MultiSettings(targets=[target],engine="v6",source="live",input_name="input.pcm",seconds=3600).seconds,3600)
         for opts in ({"engine":"v4","seconds":3600},{"engine":"v5","seconds":3608},
                      {"engine":"v5","seconds":3600,"delay_ms":[1]+[0]*7}):
             with self.assertRaises(ValueError):audio_tests.MultiSettings(targets=[target],**opts)

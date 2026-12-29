@@ -650,3 +650,18 @@ playback from this run. No listening, joining or volume commands are issued by t
 Update the Lab (main) and Master (`experiment/master-v2`) in System & updates before starting a test. In Audio tests, choose V5, all desired distinct pairs, 48 kHz PCM and 120 s for a smoke test, then 600/1800/3600 s. Select the home-theater matrix for LFE on the fronts and mono center. V5 only accepts generated periodic diagnostics with zero per-channel delay; V4.1 remains the reference for short external-source tests. Check volume manually. Do not update either checkout or restart the Lab during a test.
 
 V5 uses one 8 s fixture with continuous native sample numbering, not repeated join/disconnect cycles. For a 60-minute four-peer run reserve about 6 GiB free on the NUC. Each peer capture is written locally and verified sequentially; no full-size evidence ZIP is created for V5. Use **Download compact ZIP** after the run. The summary contains sender and wire statistics, payload hashes, status and syslog-analysis results, but no raw receiver archives or PCAPs. Local IPs/device names are present. Original files remain available individually. Raw syslogs may rotate; matched log sessions and acoustic sync are not established by payload verification. The streaming verifier checks every PCM record, while cross-peer capture timestamps and candidate metadata are sampled every 64 records/buckets. A 60-second status poll records group and player status without making playback decisions. First prove a short V5 run on hardware before the hour soak. Permanent live service and receiver reconnect/recovery are subsequent milestones.
+
+### Experimental V6 bounded live input (0.12.0)
+
+Update the experimental Master checkout as well as Lab. Select V6 for
+bounded 48 kHz eight-channel S16LE input (local raw, WAV/FLAC, named FIFO
+or generated diagnostic), 8–3600 seconds in multiples of eight, matrix,
+gain and delay. The eight-second circular ring is shared via validated
+complete-record consumer ACKs, with backpressure and no silent fill.
+The compact ZIP retains input/ring statistics, per-peer exact capture
+hashes and sampled timing, while raw captures stay local. Start with a
+120-second diagnostic, then a 120-second paced FIFO test using
+`tools/master-v6-feed.py` in the Master checkout. External PCM verification
+compares captured payload with the processed source digest, not a tone
+prediction. No real-time HDMI input, adaptive clock conversion, receiver
+audio/sync measurement or Android/WiiM mixed playback has been verified.

@@ -172,3 +172,25 @@ These research milestones are not release-version commitments.
 Update the Lab (main) and Master (`experiment/master-v2`) in System & updates before starting a test. In Audio tests, choose V5, all desired distinct pairs, 48 kHz PCM and 120 s for a smoke test, then 600/1800/3600 s. Select the home-theater matrix for LFE on the fronts and mono center. V5 only accepts generated periodic diagnostics with zero per-channel delay; V4.1 remains the reference for short external-source tests. Check volume manually. Do not update either checkout or restart the Lab during a test.
 
 V5 uses one 8 s fixture with continuous native sample numbering, not repeated join/disconnect cycles. For a 60-minute four-peer run reserve about 6 GiB free on the NUC. Each peer capture is written locally and verified sequentially; no full-size evidence ZIP is created for V5. Use **Download compact ZIP** after the run. The summary contains sender and wire statistics, payload hashes, status and syslog-analysis results, but no raw receiver archives or PCAPs. Local IPs/device names are present. Original files remain available individually. Raw syslogs may rotate; matched log sessions and acoustic sync are not established by payload verification. The streaming verifier checks every PCM record, while cross-peer capture timestamps and candidate metadata are sampled every 64 records/buckets. A 60-second status poll records group and player status without making playback decisions. First prove a short V5 run on hardware before the hour soak. Permanent live service and receiver reconnect/recovery are subsequent milestones.
+
+### V6 bounded live input and hybrid OpenSurround receivers
+
+- [x] Experimental V6 ring transport and Lab integration, retaining the V5
+  native clock and exact source/capture hashes; offline checks only.
+- [ ] Physical four-peer validation using non-repeating paced FIFO and then
+  real TV/PC multichannel input (source layout/clock verification first).
+- [ ] Hybrid OpenSurround receiver transport: retain existing
+  SendspinLite-OWS on Android; map the same master sample timeline into
+  Sendspin presentation timestamps and measure Android vs WiiM offsets,
+  late frames, drift, AudioTrack playback position, and acoustic impulses.
+- [ ] Explicit receiver type, per-endpoint channel matrix and calibration
+  (including mono center, dedicated LFE/sub and height); no dependence on
+  a WiiM Home discovery identity for Android in the first stage.
+- [ ] Optional native WMRM receiver research (separate milestone): study the
+  observed owned-device media, control and clock lifecycle, implement an
+  independent endpoint only after protocol tests, and validate discovery
+  separately. Do not equate Android Sendspin support with WiiM Home
+  grouping or claim compatibility without a real-device test.
+- [ ] True bass management: separate LFE from redirected low-frequency
+  content, configurable crossover, gain/headroom and delay; test Ultra
+  sub output with known front-only/LFE-only fixtures and real measurements.

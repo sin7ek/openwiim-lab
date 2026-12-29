@@ -104,7 +104,7 @@ ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.a
 // V4 input and channel DSP form sends structured options, not shell commands.
 let multiRequest=null;
 ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
- if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,v5_available:true,matrix_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,multi_available:true,v4_available:true,v5_available:true,v6_available:true,matrix_available:true,input_directory:"/local/audio-inputs",rootfs_available:true,capture_tool_available:true};
  if(path.endsWith("/audio-tests/runs"))return [savedRun];
  if(path.endsWith("/audio-tests/start-multi")){multiRequest=JSON.parse(options.body);return savedRun;}
  if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
@@ -130,6 +130,11 @@ assert.equal(multiRequest.matrix["center-sub"][1][3],1);
 ids.multiEngine.value="v5";ids.multiEngine.onchange();
 ids.multiSeconds.value="3600";ids.multiForm.onsubmit({preventDefault(){}});await flush();
 assert.equal(multiRequest.engine,"v5");assert.equal(multiRequest.seconds,3600);assert.equal(multiRequest.source,"test");assert.equal(multiRequest.delay_ms[0],0);
+ids.multiEngine.value="v6";ids.multiEngine.onchange();
+ids.multiSource.value="live";ids.multiSource.onchange();ids.multiInputName.value="live.pcm";
+ids.multiDelay0.value="12";ids.multiForm.onsubmit({preventDefault(){}});await flush();
+assert.equal(multiRequest.engine,"v6");assert.equal(multiRequest.source,"live");assert.equal(multiRequest.input_name,"live.pcm");assert.equal(multiRequest.seconds,3600);assert.equal(multiRequest.delay_ms[0],12);
+
 vm.runInContext("audioRender("+JSON.stringify({...savedRun,files:["summary.zip"],settings:{engine:"v5",targets:[]}})+")",ctx);
 ids.audioSummary.click();await flush();assert(downloads.at(-1).startsWith("openwiim-summary-"));
 let refetchRequest=null;

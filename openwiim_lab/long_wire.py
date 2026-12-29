@@ -1,4 +1,4 @@
-"""Bounded streaming verification of V5 classic Ethernet PCAPs.
+"""Bounded streaming verification of V5/V6 classic Ethernet PCAPs.
 
 Never loads a whole capture or reconstructs a giant TCP byte array. Exact
 payload hash/sequence checks across all records; sampled cross-peer timing.
@@ -6,7 +6,7 @@ payload hash/sequence checks across all records; sampled cross-peer timing.
 import hashlib
 import heapq
 import struct
-from . import master_wire, multi_wire
+from . import master_wire, multi_wire, pcm_matrix
 from .transport import ip_transport
 
 WINDOW=2*1024*1024
@@ -16,7 +16,7 @@ RATE=48000
 
 
 def packets(path):
-    if path.stat().st_size>MAX_CAPTURE:raise ValueError("V5 capture limit exceeded")
+    if path.stat().st_size>MAX_CAPTURE:raise ValueError("Long capture limit exceeded")
     formats={b"\xd4\xc3\xb2\xa1":("<",10**6),b"\xa1\xb2\xc3\xd4":(">",10**6),
              b"\x4d\x3c\xb2\xa1":("<",10**9),b"\xa1\xb2\x3c\x4d":(">",10**9)}
     with path.open("rb") as f:
@@ -82,7 +82,7 @@ class Stream:
 
 
 def inspect(path,route,master,expected_frames,report):
-    if not 0<expected_frames<=RATE*3600:raise ValueError("V5 duration out of range")
+    if not 0<expected_frames<=RATE*3600:raise ValueError("Long duration out of range")
     frame_limit=expected_frames//1024
     digest=hashlib.sha256();prefix=bytearray();buf=bytearray()
     media_count=meta_count=0;timing={};metadata={};meta_records=[]
@@ -94,7 +94,7 @@ def inspect(path,route,master,expected_frames,report):
         while len(buf)-pos>=56:
             if buf[pos:pos+4]!=master_wire.MAGIC or buf[pos+6:pos+8]!=bytes(2):raise ValueError("Invalid A31 record magic")
             size=struct.unpack_from("<H",buf,pos+4)[0]
-            if size not in (56,4152):raise ValueError("Invalid V5 record size")
+            if size not in (56,4152):raise ValueError("Invalid PCM record size")
             if len(buf)-pos<size:break
             fmt=buf[pos+8:pos+12]
             seq,sample=struct.unpack_from("<II",buf,pos+12)
@@ -165,15 +165,23 @@ def inspect(path,route,master,expected_frames,report):
         metadata[p]=t
         if not meta_records or meta_records[-1][3:5]!=(p,t):meta_records.append((None,0,0,p,t,ts,None,0))
     actual=digest.hexdigest()
-    diagnostic=multi_wire.check_diagnostic(prefix,route["pair"],report["settings"])
+    settings=report["settings"]
+    diagnostic=(multi_wire.check_diagnostic(prefix,route["pair"],settings)
+                if settings.get("source","test")=="test" else None)
+    if diagnostic is None:
+        matrix=pcm_matrix.validate(settings["matrix"])[route["pair"]]
+        source_ok=report.get("input",{}).get("complete") is True
+    else:
+        matrix=diagnostic["matrix"];source_ok=diagnostic["verified"]
     result=dict(pair=route["pair"],channels=route["channels"],role=route["role"],ip=route["ip"],
         frames=media_count*1024,expected_frames=expected_frames,wire_header_rate=route["wire_rate"],
         payload_sha256=actual,expected_sha256=route["expected_sha256"],media_records=media_count,
         metadata_records=meta_count,verified=media_count==frame_limit and expected_frames%1024==0 and
-        actual==route["expected_sha256"] and diagnostic["verified"] and route.get("matrix")==diagnostic["matrix"],
+        actual==route["expected_sha256"] and source_ok and route.get("matrix")==matrix,
         tcp=tcp,capture_packets=count,record_interval_ms=master_wire.stat(intervals),
         zero_receive_window_packets=zero,timing_metadata=master_wire.time_metadata(meta_records,RATE),
-        matrix=route.get("matrix"),diagnostic_routing=diagnostic,
+        matrix=route.get("matrix"),
         minute_record_interval_ms=[{"minute":m+1,"intervals":len(v),"stats":master_wire.stat(v)} for m,v in sorted(minute_intervals.items())],
         timing_sampling_stride=STRIDE,timing_note="All PCM records and payload bytes verified; cross-peer capture timing and candidate metadata sampled.")
+    if diagnostic is not None:result["diagnostic_routing"]=diagnostic
     return result,timing,metadata

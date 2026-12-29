@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 — Bounded live PCM (experimental)
+
+- V6 engine: local raw/WAV/FLAC/FIFO or diagnostic source, up to 60 minutes, gain, delay and matrix.
+- Streaming capture verification and compact ZIP for V6, ring capacity, backpressure and complete-record ACK metrics.
+- V3–V5 remain selectable; offline tests only for V6. Mixed Android/WiiM receivers and acoustic calibration are future work.
+
 ## 0.11.0 — Bounded V5 soak and compact diagnostics
 
 - Experimental V5 generated PCM tests from 8 to 3600 s: one continuous native session, repeated 8 s fixture, 48 kHz, explicit matrix and zero delay. V4.1 remains available for external inputs.

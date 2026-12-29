@@ -85,7 +85,7 @@ class MultiSettings(BaseModel):
     pattern: Literal["sequence","continuous"]="sequence"
     receiver_log: bool=True
     confirm: bool=False
-    engine: Literal["v3","v4","v5"]="v3"
+    engine: Literal["v3","v4","v5","v6"]="v3"
     source: Literal["test","raw","media","live"]="test"
     input_name: str|None=None
     gain_db: list[float]=Field(default_factory=lambda:[0.0]*8,min_length=8,max_length=8)
@@ -95,8 +95,8 @@ class MultiSettings(BaseModel):
 
     @model_validator(mode="after")
     def unique_targets(self):
-        if self.seconds%8 or (self.engine!="v5" and self.seconds>120):
-            raise ValueError("Duration must be a multiple of 8 s, max 120 s for V3/V4 or 3600 s for V5.")
+        if self.seconds%8 or (self.engine not in ("v5","v6") and self.seconds>120):
+            raise ValueError("Duration must be a multiple of 8 s, max 120 s for V3/V4 or 3600 s for V5/V6.")
         if self.engine=="v5" and (self.source!="test" or any(self.delay_ms)):
             raise ValueError("V5 long diagnostic uses generated periodic tones and zero delay only.")
         for t in self.targets: network.local_ip(t.ip)
@@ -318,7 +318,7 @@ def bundle(d):
         tmp.unlink(missing_ok=True)
         raise
     # Long captures can be gigabytes; never make a second giant archive.
-    if state.get("settings",{}).get("engine")=="v5":return
+    if state.get("settings",{}).get("engine") in ("v5","v6"):return
     tmp=d/"evidence.zip.tmp"
     try:
         with tmp.open("xb") as f:
@@ -471,6 +471,7 @@ class Runner:
                 "v4_available":(self.master_dir/"tools/master-v4.py").is_file(),
                 "matrix_available":self.matrix_available(),
                 "v5_available":(self.master_dir/"tools/master-v5.py").is_file() and self.matrix_available(),
+                "v6_available":(self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
                 "input_directory":str(self.input_dir),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
                 "capture_tool_available":bool(shutil.which("dumpcap")),
@@ -547,6 +548,7 @@ class Runner:
         if not shutil.which("dumpcap"): raise ValueError("Non-root dumpcap required.")
         if s.engine=="v4" and not self.info()["v4_available"]: raise ValueError("Update Master for V4.")
         if s.engine=="v5" and not self.info()["v5_available"]: raise ValueError("Update Master for V5.")
+        if s.engine=="v6" and not self.info()["v6_available"]: raise ValueError("Update Master for V6.")
         if s.matrix is not None and not self.matrix_available():raise ValueError("Update Master for channel matrix support.")
         input_path=local_input(self.input_dir,s)
         targets=[]
@@ -556,7 +558,7 @@ class Runner:
             if t.join_mode=="modern" and device["scheme"]!="https": raise ValueError("Modern join needs HTTPS.")
             targets.append(dict(t.model_dump(), name=device["name"], scheme=device["scheme"]))
         self.base.mkdir(mode=0o700,parents=True,exist_ok=True)
-        needed=1024**3+(len(targets)*long_capture_kb(s.seconds)*1024 if s.engine=="v5" else 0)
+        needed=1024**3+(len(targets)*long_capture_kb(s.seconds)*1024 if s.engine in ("v5","v6") else 0)
         if shutil.disk_usage(self.base).free<needed: raise ValueError(f"At least {needed/1024**3:.1f} GiB free is required.")
         rid=uuid.uuid4().hex;d=self.base/rid;d.mkdir(mode=0o700)
         state={"id":rid,"status":"queued","stage":"Queued","created":iso(),"started":None,"finished":None,
@@ -588,7 +590,7 @@ class Runner:
             if len({r[0] for r in routes})!=1: raise ValueError("All receivers must use the same local master IP.")
             master=routes[0][0]
             config=dict(master=master,seconds=s.seconds,pattern=s.pattern,targets=targets)
-            if s.engine in ("v4","v5"):config.update(source=s.source,gain_db=s.gain_db,delay_ms=s.delay_ms)
+            if s.engine in ("v4","v5","v6"):config.update(source=s.source,gain_db=s.gain_db,delay_ms=s.delay_ms)
             if s.matrix is not None:config["matrix"]=s.matrix
             write_json(d/"config.json",config)
             if s.receiver_log:
@@ -602,7 +604,7 @@ class Runner:
             for t,(_,interface) in zip(targets,routes):
                 check();pair=t["pair"]
                 path=d/f"capture-{pair}.pcap"
-                p=await spawn(capture_command(shutil.which("dumpcap"),interface,master,t["ip"],s.seconds,path,long=s.engine=="v5"),f"capture-{pair}.log")
+                p=await spawn(capture_command(shutil.which("dumpcap"),interface,master,t["ip"],s.seconds,path,long=s.engine in ("v5","v6")),f"capture-{pair}.log")
                 caps.append(p);self.multi_caps=caps
                 for _ in range(60):
                     check()
@@ -621,7 +623,7 @@ class Runner:
             self.sender=await spawn(command,"sender.log")
             sender_started=True
             if self.cancel_requested:await interrupt(self.sender)
-            if s.engine=="v5":
+            if s.engine in ("v5","v6"):
                 # Read-only status/size samples. Never infer loss of grouping
                 # from play/idle/stop, and never issue recovery commands.
                 async def observe():
@@ -666,7 +668,7 @@ class Runner:
             for t in report.get("routes",[]):
                 check();pair=t["pair"]
                 try:
-                    if s.engine=="v5":
+                    if s.engine in ("v5","v6"):
                         row,ts,md=await asyncio.to_thread(long_wire.inspect,d/f"capture-{pair}.pcap",t,master,report["expected_frames"],report)
                     else:
                         blob=syslog.read_bounded(d/f"capture-{pair}.pcap",master_wire.MAX_CAPTURE)
@@ -679,7 +681,7 @@ class Runner:
                 all(t.get("matrix")==s.matrix.get(t["pair"]) for t in report.get("routes",[]))))
             state["analysis"]["routing"]={"receivers":rows,"cross_receiver_timing":multi_wire.compare(timings,metadata),
                 "matrix_matches_request":matrix_matches,
-                "timing_sampling_stride":long_wire.STRIDE if s.engine=="v5" else 1,
+                "timing_sampling_stride":long_wire.STRIDE if s.engine in ("v5","v6") else 1,
                 "verified":matrix_matches and len(rows)==len(targets) and all(r["verified"] for r in rows),
                 "limitations":"Exact transmitted PCM bytes; not acoustic output or DAC sync."}
             if s.receiver_log:
