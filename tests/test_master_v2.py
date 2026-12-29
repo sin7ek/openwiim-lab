@@ -17,6 +17,15 @@ spec.loader.exec_module(v2)
 
 
 class MasterV2Tests(unittest.TestCase):
+    def test_join_response_diagnostics_preserve_strict_ack(self):
+        for response, accepted in (("OK", True), (" ok\n", True), ("unknown command", False),
+                                   ('{"status":"OK"}', False), ("", False), ("x"*513, False)):
+            evidence = v2.join_result(response)
+            self.assertEqual(evidence["join_ack_ok"], accepted)
+            self.assertEqual(evidence["join_response"], response[:512])
+            self.assertEqual(evidence["join_response_truncated"], len(response)>512)
+            self.assertEqual(evidence["join_response_chars"], len(response))
+
     def test_exact_router_and_channels(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "in.pcm"
