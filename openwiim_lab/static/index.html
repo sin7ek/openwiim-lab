@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.8.0"></script>
+<script defer src="/static/app.js?v=0.8.1"></script>
 </head>
 <body>
 <div class="shell">
@@ -141,6 +141,7 @@
     <form id="audioForm">
       <div class="toolbar">
         <label>Receiver<select id="audioDevice" class="device-select" required></select></label>
+        <label>Group join API<select id="audioJoinMode"><option value="legacy" selected>Legacy (ConnectMasterAp)</option><option value="modern">Modern (WiiM Ultra, experimental)</option></select></label>
         <label>Codec<select id="audioCodec"><option value="mp3" selected>MP3</option><option value="pcm">PCM (experimental)</option></select></label>
         <label>Sample rate<select id="audioRate"><option value="48000" selected>48 kHz</option><option value="44100">44.1 kHz</option></select></label>
         <label id="audioBitrateWrap">Bitrate<select id="audioBitrate"><option value="320" selected>320 kbps</option><option value="128">128 kbps</option></select></label>
@@ -164,6 +165,7 @@
         <label class="check"><input id="audioFresh" type="checkbox" checked>Request fresh archive (experimental)</label>
       </div>
       <div class="inline wrap-actions"><button type="submit" class="primary" id="audioStart">Start audio test</button><button type="button" id="audioStop">Stop active test</button><button type="button" id="audioRefresh">Refresh run history</button></div>
+      <p id="audioJoinNote" class="subtle">Modern group join uses the lab’s own UUID and requires the updated Master V2 checkout. No automatic fallback.</p>
       <p class="subtle">One receiver only. Pair labels change the test tone/routing fixture; they do not prove independent 5.1.2 channel playback. Ungroup the player and set a comfortable volume before starting.</p>
     </form>
   </div>

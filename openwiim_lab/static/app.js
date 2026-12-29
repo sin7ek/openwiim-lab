@@ -325,6 +325,7 @@ $("audioRenderer").onchange=audioOptions;$("audioCodec").onchange=audioOptions;$
 async function audioLoad(prefer=null){
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;
+ $("audioJoinNote").textContent=r.modern_join_available?"Modern join available for experimental HTTPS devices. No automatic fallback.":"Modern join requires the updated experiment/master-v2 checkout.";
  $("audioReady").textContent=(!r.enabled?"Disabled — set OPENWIIM_AUDIO_TESTS=1 for the non-root lab process":!r.master_available?"Master V2 checkout not found":!r.rootfs_available?"A31 rootfs not found":!r.capture_tool_available?"Master ready · dumpcap not installed": "Master and capture tool found · permissions checked at start")+(r.decoder_mask_available?" · decoder mask ready":" · no decoder mask");
  const rows=await api("audio-tests/runs");
  fill($("audioRunSelect"),rows.map(x=>[x.id,new Date(x.created).toLocaleString()+" · "+x.receiver.name+" · "+x.status]));
@@ -351,6 +352,8 @@ function audioRender(r){
   const table=el("table"),body=el("tbody");
   for(const [key,value] of [
    ["Sender",sender?sender.sender_pass?"PASS":"FAIL":"Not analyzed"],
+   ["Group join API",r.settings?.join_mode||sender?.join_mode||"legacy"],
+   ["Group join acknowledgement",sender?.join_ack_ok===true?"OK":sender?.join_ack_ok===false?"Not acknowledged":"Not recorded"],
    ["Completion residual (ms)",diagNumber(sender?.completion_residual_ms)],
    ["Virtual unserved (ms)",diagNumber(sender?.virtual_unserved_ms)],
    ["Sender stamp glitches",diagNumber(sender?.sender_local_stamp_glitches)],
@@ -389,10 +392,11 @@ $("audioForm").onsubmit=e=>{e.preventDefault();run("Starting diagnostic test…"
  const ip=choose("audioDevice");
  const name=devices.find(d=>d.ip===ip)?.name||ip;
  if(!audioSetup?.enabled)throw Error("Audio test runner is disabled on this server.");
- const req={ip,codec:$("audioCodec").value,sample_rate:Number($("audioRate").value),bitrate:Number($("audioBitrate").value),
+ const req={ip,join_mode:$("audioJoinMode").value||"legacy",codec:$("audioCodec").value,sample_rate:Number($("audioRate").value),bitrate:Number($("audioBitrate").value),
  seconds:Number($("audioSeconds").value),pair:$("audioPair").value,renderer:$("audioRenderer").value,pacing:$("audioPacing").value,sink:$("audioSink").value,
  queue_frames:Number($("audioQueue").value),queue_probe:$("audioProbe").checked,tone_dbfs:Number($("audioLevel").value),
  max_volume:Number($("audioVolume").value),capture:$("audioCapture").checked,receiver_log:$("audioLog").checked,refresh_log:$("audioFresh").checked,confirm:true};
+ if(req.join_mode==="modern"&&!audioSetup?.modern_join_available)throw Error("Update the Master V2 checkout first.");
  if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume below "+req.max_volume+"%. The test changes temporary group membership."))return;
  const r=await api("audio-tests/start",req);
  await audioLoad(r.id);

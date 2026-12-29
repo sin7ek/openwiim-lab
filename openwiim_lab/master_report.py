@@ -41,6 +41,8 @@ def analyze(raw):
         bitrate=finite(settings.get("bitrate")),
         queue_frames=finite(settings.get("queue_frames", 2048)),
         sender_pass=data.get("sender_pass") is True,
+        join_mode=settings.get("join_mode", "legacy") if settings.get("join_mode", "legacy") in ("legacy","modern") else None,
+        join_ack_ok=data.get("join_ack_ok") if isinstance(data.get("join_ack_ok"), bool) else None,
         accepted_frames=frames,
         completion_residual_ms=(elapsed-frames*1_000_000_000//rate)/1e6 if frames is not None and elapsed is not None else None,
         max_abs_accepted_sample_residual_ms=max(map(abs,accepted),default=None),

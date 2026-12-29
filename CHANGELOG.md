@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 — 2026-12-29
+
+- Add explicit Modern group join mode to Audio tests, delegating to the updated Master V2 checkout. Legacy remains default; no retry or fallback.
+- Show join API and acknowledgement separately from streaming success. The Ultra 5.2.836052 native-device join workaround is documented by the WiiM community; synthetic lab master compatibility remains unverified.
+
 ## 0.8.0 — 2026-12-29
 
 - Add authenticated, opt-in System & updates page: inspect current revision, explicitly check official main, apply clean code-only fast-forwards and request a supervised restart; verify the new process before reloading.

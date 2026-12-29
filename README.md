@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.1** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -519,3 +519,18 @@ unchanged. This is not a validated protocol specification. Do not set the
 actual input sample rate to 4,410. Test only on one standalone owned device at
 low level, verify PCAP and receiver logs, and reject any unsupported rate or
 framing. No live header rewrite has been integrated in this version.
+
+
+### Ultra group join (0.8.1)
+
+Ultra 5.2.836052 returns `unknown command` to the legacy join request. A [WiiM
+forum discussion](https://forum.wiimhome.com/threads/joingroupmaster-api-call-has-stopped-working.10809/)
+reports a working `multiroom:JoinGroup` alternative between genuine players.
+Update `~/openwiim-master-v2` with `git pull --ff-only origin experiment/master-v2`,
+then select Modern group join API in Audio tests. It uses only the existing
+synthetic lab master UUID, not a physical player's identity. Keep the receiver
+standalone, stopped, and at a comfortable low level. Capture and diag logs
+remain enabled. This is a separate control-plane experiment: no PCM header,
+clock, security, or codec modifications. No automatic retry or fallback.
+An acknowledgement and callback/capture remain necessary before success can be
+claimed. Compatibility with the synthetic master is not established yet.

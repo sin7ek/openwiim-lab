@@ -35,6 +35,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ip: str
     codec: Literal["pcm","mp3"] = "mp3"
+    join_mode: Literal["legacy","modern"] = "legacy"
     sample_rate: Literal[44100,48000] = 48000
     bitrate: Literal[128,320] = 320
     seconds: int = Field(default=30,ge=1,le=120,strict=True)
@@ -85,6 +86,9 @@ def make_command(settings,device,master,script,root,directory):
     values = settings.model_dump()
     for key in ("codec","sample_rate","seconds","pair","renderer","pacing","sink","queue_frames","tone_dbfs","max_volume"):
         args += ["--"+key.replace("_","-"),str(values[key])]
+    if settings.join_mode=="modern":
+        if scheme!="https":raise ValueError("Modern group join requires HTTPS.")
+        args += ["--join-mode","modern"]
     if settings.codec=="mp3":
         args += ["--bitrate",str(settings.bitrate)]
     if settings.queue_probe:
@@ -219,11 +223,19 @@ class Runner:
         self.cap_proc=None
         self.cancel_requested=False
 
+    def modern_join_available(self):
+        try:
+            with self.script.open("rb") as f:
+                return b'"--join-mode"' in f.read(262144)
+        except OSError:
+            return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
                 "capture_tool_available":bool(shutil.which("dumpcap")),
                 "decoder_mask_available":self.mask.is_file(),
+                "modern_join_available":self.modern_join_available(),
                 "active":self.active_id if self.task and not self.task.done() else None}
 
     def directory(self,rid):
@@ -262,6 +274,8 @@ class Runner:
         if not self.enabled or not s.confirm:raise ValueError("Audio tests require explicit local opt-in and confirmation.")
         if self.task and not self.task.done():raise ValueError("An audio test is already running.")
         if not self.script.is_file() or not (self.root/"system/workdir/lib/libwmrm.so").is_file():raise ValueError("Master V2 checkout or A31 rootfs is missing.")
+        if s.join_mode=="modern" and (device["scheme"]!="https" or not self.modern_join_available()):
+            raise ValueError("Modern join requires HTTPS and the updated Master V2 checkout (git pull experiment/master-v2).")
         if s.capture and not shutil.which("dumpcap"):raise ValueError("Install and configure non-root dumpcap first.")
         self.base.mkdir(mode=0o700,parents=True,exist_ok=True)
         if self.base.is_symlink():raise ValueError("Invalid run directory.")
