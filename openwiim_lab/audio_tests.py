@@ -36,6 +36,7 @@ class Settings(BaseModel):
     ip: str
     codec: Literal["pcm","mp3"] = "mp3"
     join_mode: Literal["legacy","modern"] = "legacy"
+    pcm_header: Literal["native","divide10"] = "native"
     sample_rate: Literal[44100,48000] = 48000
     bitrate: Literal[128,320] = 320
     seconds: int = Field(default=30,ge=1,le=120,strict=True)
@@ -57,6 +58,10 @@ class Settings(BaseModel):
         network.local_ip(self.ip)
         if self.renderer == "legacy" and (self.queue_frames != 2048 or self.queue_probe):
             raise ValueError("Legacy renderer requires 2048 frames and no queue probe.")
+        if self.pcm_header=="divide10" and (self.codec!="pcm" or self.sample_rate!=44100
+                or self.seconds>30 or self.tone_dbfs!=-26 or self.max_volume>35
+                or self.renderer!="precise" or self.pacing!="absolute" or not self.capture):
+            raise ValueError("4410 marker requires PCM 44100, precise/absolute, at most 30 s, -26 dBFS, max volume <=35 and PCAP.")
         return self
 
 def write_private(path, data):
@@ -89,6 +94,8 @@ def make_command(settings,device,master,script,root,directory):
     if settings.join_mode=="modern":
         if scheme!="https":raise ValueError("Modern group join requires HTTPS.")
         args += ["--join-mode","modern"]
+    if settings.pcm_header=="divide10":
+        args += ["--pcm-header","divide10"]
     if settings.codec=="mp3":
         args += ["--bitrate",str(settings.bitrate)]
     if settings.queue_probe:
@@ -192,24 +199,46 @@ def correlate(wire,receiver,fresh):
         return {"status":"unverified", "reason":"Need one analyzed media stream and a changed receiver archive."}
     media=sessions[0]
     reference=datetime.fromtimestamp(media["_local_first_media_ns"]/1e9).astimezone()
+    declared=media.get("wire_header_rate",media["sample_rate"])
     matched=[]
     for row in receiver.get("sessions",[]):
         stamp=nearby_time(row["start"],reference)
         if stamp is None:continue
         delta=(stamp-reference).total_seconds()
-        if abs(delta)<=5 and row["packet_rate"]==media["sample_rate"]:
+        if abs(delta)<=5 and row["packet_rate"] in (declared,media["sample_rate"]):
             matched.append((row,delta))
     if len(matched)!=1:
         return {"status":"unverified", "reason":"No unique matching timestamp/rate in receiver log (device clock may differ)."}
     r,delta=matched[0]
     return {"status":"matched log session", "log_minus_first_packet_ms":round(delta*1000,3),
             "packet_rate":r["packet_rate"],"renderer_rates":r["renderer_rates"],
-            "renderer_rate_mismatch":r["renderer_rate_mismatch"],
+            "actual_input_rate":media["sample_rate"],"wire_header_rate":declared,
+            "renderer_rate_mismatch":any(x!=media["sample_rate"] for x in r["renderer_rates"]),
+            "renderer_matches_input":all(x==media["sample_rate"] for x in r["renderer_rates"]) if r["renderer_rates"] else None,
+            "format_matches_input":all(x==media["sample_rate"] for x in r.get("format_rates",[])) if r.get("format_rates") else None,
             "underruns":r["underruns"],"alsa_xrun_lines":r.get("alsa_xrun_lines"),
             "sync_lost_lines":r.get("sync_lost_lines"),"format_rates":r.get("format_rates",[]),
             "cache_empty":r["cache_empty"],
             "cache_resumed":r["cache_resumed"],"session_closed":r["closed"],
             "note":"Timestamp and rate association only; not a physical audio or sync verification."}
+
+def verify_pcm_header(wire,sender):
+    """Require one complete captured PCM stream, all header records and shim counts."""
+    rows=wire.get("sessions",[])
+    if len(rows)!=1 or rows[0].get("status")!="analyzed":
+        return {"verified":False,"reason":"Need one analyzed TCP media session."}
+    r=rows[0]; hdr=sender.get("pcm_header_result") or {}
+    frames=r.get("candidate_codec_sample_frames",{}).get("pcm",0)
+    accepted=sender.get("accepted_frames")
+    good=(isinstance(accepted,(int,float)) and 0<=accepted-frames<1024
+          and bool(frames) and all(str(k)=="1" for k in r.get("media_seq_steps",{}))
+          and sender.get("pcm_header")=="divide10" and sender.get("sender_pass") is True
+          and r.get("media_codec")=="pcm" and r.get("sample_rate")==44100 and r.get("wire_header_rate")==4410
+          and r.get("media_records",0)>0 and r.get("media_records")==hdr.get("pcm_records")
+          and r.get("metadata_records")==hdr.get("metadata_records") and hdr.get("pending_bytes")==0
+          and r.get("media_sample_step_mismatches")==0 and r.get("tcp",{}).get("gap_bytes")==0)
+    return {"verified":bool(good),"reason":"Captured 4410 marker on every PCM record, counts match shim." if good
+            else "Header marker, counts, sender result or media continuity did not match."}
 
 class Runner:
     def __init__(self, base, mask, enabled=False, master_dir=None, root=None):
@@ -232,12 +261,20 @@ class Runner:
         except OSError:
             return False
 
+    def pcm_header_available(self):
+        try:
+            with self.script.open("rb") as f:
+                return b'"--pcm-header"' in f.read(262144) and (self.master_dir/"research/master-v2/pcm_header_shim.c").is_file()
+        except OSError:
+            return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
                 "capture_tool_available":bool(shutil.which("dumpcap")),
                 "decoder_mask_available":self.mask.is_file(),
                 "modern_join_available":self.modern_join_available(),
+                "pcm_header_available":self.pcm_header_available(),
                 "active":self.active_id if self.task and not self.task.done() else None}
 
     def directory(self,rid):
@@ -278,6 +315,8 @@ class Runner:
         if not self.script.is_file() or not (self.root/"system/workdir/lib/libwmrm.so").is_file():raise ValueError("Master V2 checkout or A31 rootfs is missing.")
         if s.join_mode=="modern" and (device["scheme"]!="https" or not self.modern_join_available()):
             raise ValueError("Modern join requires HTTPS and the updated Master V2 checkout (git pull experiment/master-v2).")
+        if s.pcm_header=="divide10" and not self.pcm_header_available():
+            raise ValueError("Update Master V2 before the 4410 marker experiment.")
         if s.capture and not shutil.which("dumpcap"):raise ValueError("Install and configure non-root dumpcap first.")
         self.base.mkdir(mode=0o700,parents=True,exist_ok=True)
         if self.base.is_symlink():raise ValueError("Invalid run directory.")
@@ -405,12 +444,16 @@ class Runner:
                 except (ValueError,OSError,OverflowError) as exc:warn("Sender report invalid: "+str(exc))
             if capture_started and (d/"capture.pcap").is_file():
                 try:
-                    wire=await asyncio.to_thread(master_wire.analyze,syslog.read_bounded(d/"capture.pcap",master_wire.MAX_CAPTURE),local_timing=True)
+                    wire=await asyncio.to_thread(master_wire.analyze,syslog.read_bounded(d/"capture.pcap",master_wire.MAX_CAPTURE),local_timing=True,actual_rate=s.sample_rate if s.pcm_header=="divide10" else None)
                     state["analysis"]["correlation"]=correlate(wire,state["analysis"].get("receiver",{}),state["analysis"].get("freshness",{}))
                     for row in wire["sessions"]:row.pop("_local_first_media_ns",None)
                     state["analysis"]["wire"]=wire
                 except (ValueError,OSError) as exc:warn("PCAP analysis failed: "+str(exc))
-            state["status"]="cancelled" if self.cancel_requested else "completed" if state["analysis"].get("sender",{}).get("sender_pass") and state.get("sender_exit_code")==0 else "failed"
+            if s.pcm_header=="divide10":
+                proof=verify_pcm_header(state["analysis"].get("wire",{}),state["analysis"].get("sender",{}))
+                state["analysis"]["pcm_header_verification"]=proof
+                if not proof["verified"]:warn(proof["reason"])
+            state["status"]="cancelled" if self.cancel_requested else "completed" if state["analysis"].get("sender",{}).get("sender_pass") and state.get("sender_exit_code")==0 and (s.pcm_header=="native" or state["analysis"]["pcm_header_verification"]["verified"]) else "failed"
         except asyncio.CancelledError:
             state["status"]="cancelled"
         except Exception as exc:

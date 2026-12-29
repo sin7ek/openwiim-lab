@@ -115,7 +115,7 @@ def parse_records(data,ends,times):
             rate,codec,frames=None,None,0
         elif size>56 and fmt[0]==0x22 and fmt[3] in (0,1):
             rate=int.from_bytes(fmt[1:3],"little")
-            if rate not in (44100,48000):
+            if rate not in (44100,48000) and not (rate==4410 and fmt[3]==0):
                 raise ValueError("Unvalidated stereo sample-rate marker")
             if fmt[3]==0:
                 if (size-56)%4:
@@ -181,7 +181,9 @@ def clock_report(f):
             "estimated_offset_change_ms":round(median(offset[-10:])-median(offset[:10]),6) if len(offset)>=20 else None}
 
 
-def analyze(blob, *, local_timing=False):
+def analyze(blob, *, local_timing=False, actual_rate=None):
+    if actual_rate not in (None,44100,48000):
+        raise ValueError("Actual PCM rate must be 44100 or 48000 Hz")
     flows,count,duration=session_flows(blob)
     sessions=[]
     for f in flows:
@@ -197,7 +199,16 @@ def analyze(blob, *, local_timing=False):
             rates={r[0] for r in media}
             if len(rates)!=1:
                 raise ValueError("No media or mixed/unvalidated rate")
-            rate=rates.pop()
+            declared=rates.pop()
+            row["wire_header_rate"]=declared
+            if declared==4410:
+                if actual_rate!=44100 or any(r[6]!="pcm" for r in media):
+                    raise ValueError("4410 Hz marker: explicit actual PCM rate 44100 required")
+                rate=actual_rate
+            else:
+                if actual_rate is not None and actual_rate!=declared:
+                    raise ValueError("Actual rate conflicts with native header")
+                rate=declared
             if local_timing:
                 row["_local_first_media_ns"]=media[0][5]
             d=[(b[5]-a[5])/1e6 for a,b in zip(media,media[1:])]
@@ -205,7 +216,8 @@ def analyze(blob, *, local_timing=False):
             frame_counts=Counter()
             for r in media:
                 frame_counts[r[6]]+=r[7]
-            row.update(status="analyzed",sample_rate=rate,tcp=recon,
+            row.update(status="analyzed",sample_rate=rate,wire_header_rate=declared,
+                       rate_basis="explicit_44100_experiment" if declared==4410 else "native_header",tcp=recon,
                        media_codec=next(iter(codec_counts)) if len(codec_counts)==1 else "mixed",
                        codec_records=dict(codec_counts),
                        candidate_codec_sample_frames=dict(frame_counts),
@@ -233,16 +245,17 @@ def analyze(blob, *, local_timing=False):
         except ValueError as exc:
             row.update(status="not_analyzed",error=str(exc))
     return {"capture_packets":count,"capture_duration_s":round(duration,6),
-            "sessions":sessions,"limitations":"Candidate A31 56-byte headers; durations assume 1152 samples/MP3 record or stereo S16 PCM payload bytes/4. Codec markers and nanosecond/sample-position fields are not a vendor spec; no decoding or physical PCM verification. Capture RTT is not acoustic latency; receiver output not measured. No raw payload exported."}
+            "sessions":sessions,"limitations":"Candidate A31 56-byte headers; durations assume 1152 samples/MP3 record or stereo S16 PCM payload bytes/4. 4410 Hz headers require an explicit 44100 Hz input rate; timing uses actual input rate. Codec markers and nanosecond/sample-position fields are not a vendor spec; no decoding or physical PCM verification. Capture RTT is not acoustic latency; receiver output not measured. No raw payload exported."}
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("pcap",type=Path)
+    p.add_argument("--actual-rate",type=int,choices=(44100,48000),help="actual input rate for experimental 4410 marker")
     a=p.parse_args()
     if a.pcap.stat().st_size>MAX_CAPTURE:
         p.error("Capture too large (64 MiB limit)")
-    print(json.dumps(analyze(a.pcap.read_bytes()),indent=2))
+    print(json.dumps(analyze(a.pcap.read_bytes(),actual_rate=a.actual_rate),indent=2))
 
 
 if __name__=="__main__":

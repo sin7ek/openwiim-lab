@@ -43,6 +43,23 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("sudo",cap)
         with self.assertRaises(ValueError):a.capture_command("dumpcap","any;id","192.168.10.5",D["ip"],30,Path("/tmp/cap"))
 
+    def test_header_mode_validation_and_wire_proof(self):
+        base=dict(ip=D["ip"],codec="pcm",sample_rate=44100,pcm_header="divide10")
+        for bad in ({"capture":False},{"sample_rate":48000},{"codec":"mp3"},{"seconds":31},{"tone_dbfs":-18},{"max_volume":36},{"pacing":"relative"}):
+            with self.assertRaises(ValidationError):a.Settings(**(base|bad))
+        settings=a.Settings(**base)
+        args=a.make_command(settings,D,"192.168.10.5",Path("/tmp/master.py"),Path("/tmp/root"),Path("/tmp/run"))
+        self.assertEqual(args[args.index("--pcm-header")+1],"divide10")
+        row=dict(status="analyzed",media_codec="pcm",sample_rate=44100,wire_header_rate=4410,
+                 media_records=43,metadata_records=43,media_sample_step_mismatches=0,
+                 media_seq_steps={1:42},candidate_codec_sample_frames={"pcm":44032},tcp={"gap_bytes":0})
+        sender=dict(pcm_header="divide10",sender_pass=True,accepted_frames=44100,
+                    pcm_header_result={"pcm_records":43,"metadata_records":43,"pending_bytes":0})
+        self.assertTrue(a.verify_pcm_header({"sessions":[row]},sender)["verified"])
+        for bad in ({"wire_header_rate":44100},{"media_records":42},{"media_sample_step_mismatches":1},{"media_seq_steps":{2:1}},{"candidate_codec_sample_frames":{"pcm":1024}}):
+            self.assertFalse(a.verify_pcm_header({"sessions":[row|bad]},sender)["verified"])
+        self.assertFalse(a.verify_pcm_header({"sessions":[row,row]},sender)["verified"])
+
     def test_freshness_and_correlation(self):
         r=syslog.analyze(LOG,"plain")
         start=datetime(2026,12,29,1,2,3).astimezone()
@@ -56,6 +73,12 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(matched["underruns"],1)
         self.assertTrue(matched["renderer_rate_mismatch"])
         self.assertEqual(a.correlate(wire,r,{"archive_unchanged":True})["status"],"unverified")
+        edited=syslog.analyze(LOG.replace(b"samplerate=44100, channel=2",b"samplerate=4410, channel=2").replace(b"samplerate=441000 ok",b"samplerate=44100 ok").replace(b"sample rate 441000",b"sample rate 44100"),"plain")
+        wire["sessions"][0]["wire_header_rate"]=4410
+        matched=a.correlate(wire,edited,fresh)
+        self.assertEqual(matched["status"],"matched log session")
+        self.assertTrue(matched["renderer_matches_input"])
+        self.assertTrue(matched["format_matches_input"])
 
     def test_application_log_archive(self):
         f=io.BytesIO()

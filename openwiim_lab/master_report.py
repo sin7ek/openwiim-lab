@@ -35,8 +35,17 @@ def analyze(raw):
     frames, elapsed = finite(final.get("frames")), finite(final.get("elapsed_ns"))
     unserved, poll = finite(queue.get("unserved_frames")), finite(queue.get("max_poll_ns"))
     codec = settings.get("codec", "mp3")
+    header_mode = settings.get("pcm_header", "native")
+    if header_mode not in ("native","divide10") or (header_mode=="divide10" and (codec!="pcm" or rate!=44100)):
+        raise ValueError("Invalid PCM header experiment settings")
+    hdr = data.get("pcm_header_result")
+    if not isinstance(hdr,dict):
+        hdr = {}
+    hdr = {k:finite(hdr.get(k)) for k in ("pcm_records","metadata_records","pending_bytes")}
     return dict(
         codec=codec if codec in ("mp3", "pcm") else None,
+        pcm_header=header_mode, expected_wire_rate=4410 if header_mode=="divide10" else rate,
+        pcm_header_result=hdr if header_mode=="divide10" else None,
         sample_rate=rate, seconds=finite(settings.get("seconds")),
         bitrate=finite(settings.get("bitrate")),
         queue_frames=finite(settings.get("queue_frames", 2048)),

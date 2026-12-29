@@ -286,9 +286,9 @@ downloadButton("diagLogExport","receiver-diagnostics",()=>downloads.diagLog);
 $("diagWireRead").onclick=()=>run("Analyzing Master V2 capture…",async()=>{
  const file=$("diagWireFile").files?.[0];if(!file)throw Error("Choose a PCAP first.");if(file.size>64*1024*1024)throw Error("PCAP exceeds 64 MiB.");
  downloads.diagWire=null;$("diagWireRows").replaceChildren();$("diagWireRaw").textContent="No results yet.";
- const r=await diagUpload("wire",file);downloads.diagWire=r;
+ const ar=$("diagWireActualRate").value;const r=await diagUpload("wire"+(ar?"?actual_rate="+encodeURIComponent(ar):""),file);downloads.diagWire=r;
  $("diagWireRows").replaceChildren(...r.sessions.map(x=>{
-  const tr=el("tr");const result=x.status==="analyzed"?[x.session,x.media_codec+" / "+x.sample_rate,x.media_records,x.encoded_duration_s,x.tcp.gap_bytes,x.media_sample_step_mismatches,diagNumber(x.standalone_timing_metadata?.last_residual_ms)]:[x.session,x.error,"—","—","—","—","—"];
+  const tr=el("tr");const result=x.status==="analyzed"?[x.session,x.media_codec+" / "+x.sample_rate+(x.wire_header_rate&&x.wire_header_rate!==x.sample_rate?" (header "+x.wire_header_rate+")":""),x.media_records,x.encoded_duration_s,x.tcp.gap_bytes,x.media_sample_step_mismatches,diagNumber(x.standalone_timing_metadata?.last_residual_ms)]:[x.session,x.error,"—","—","—","—","—"];
   tr.append(...result.map(v=>el("td",v)));return tr;
  }));
  $("diagWireRaw").textContent=pretty(r);$("diagWireNote").textContent=r.capture_packets+" packets · "+r.sessions.length+" TCP media sessions. "+r.limitations;
@@ -317,14 +317,28 @@ function audioOptions(){
  const legacy=$("audioRenderer").value==="legacy";
  if(legacy){$("audioQueue").value="2048";$("audioProbe").checked=false}
  $("audioQueue").disabled=legacy;$("audioProbe").disabled=legacy;
- $("audioBitrateWrap").hidden=$("audioCodec").value==="pcm";
+ const pcm=$("audioCodec").value==="pcm";
+ $("audioBitrateWrap").hidden=pcm;
+ $("audioHeaderWrap").hidden=!pcm;
+ $("audioHeader").disabled=!pcm||!audioSetup?.pcm_header_available;
+ if(!pcm||!audioSetup?.pcm_header_available)$("audioHeader").value="native";
  if(!$("audioLog").checked)$("audioFresh").checked=false;
  $("audioFresh").disabled=!$("audioLog").checked;
 }
+$("audioHeader").onchange=()=>{
+ if($("audioHeader").value==="divide10"){
+  $("audioRate").value="44100";$("audioRenderer").value="precise";$("audioPacing").value="absolute";
+  $("audioQueue").value="8192";$("audioProbe").checked=true;$("audioLevel").value="-26";
+  $("audioSeconds").value=String(Math.min(Number($("audioSeconds").value)||30,30));
+  $("audioVolume").value=String(Math.min(Number($("audioVolume").value)||35,35));
+  $("audioCapture").checked=true;$("audioLog").checked=true;$("audioFresh").checked=true;
+ }
+ audioOptions();
+};
 $("audioRenderer").onchange=audioOptions;$("audioCodec").onchange=audioOptions;$("audioLog").onchange=audioOptions;
 async function audioLoad(prefer=null){
  audioSetup=await api("audio-tests/info");
- const r=audioSetup;
+ const r=audioSetup;audioOptions();
  $("audioJoinNote").textContent=r.modern_join_available?"Modern join available for experimental HTTPS devices. No automatic fallback.":"Modern join requires the updated experiment/master-v2 checkout.";
  $("audioReady").textContent=(!r.enabled?"Disabled — set OPENWIIM_AUDIO_TESTS=1 for the non-root lab process":!r.master_available?"Master V2 checkout not found":!r.rootfs_available?"A31 rootfs not found":!r.capture_tool_available?"Master ready · dumpcap not installed": "Master and capture tool found · permissions checked at start")+(r.decoder_mask_available?" · decoder mask ready":" · no decoder mask");
  const rows=await api("audio-tests/runs");
@@ -357,7 +371,10 @@ function audioRender(r){
    ["Completion residual (ms)",diagNumber(sender?.completion_residual_ms)],
    ["Virtual unserved (ms)",diagNumber(sender?.virtual_unserved_ms)],
    ["Sender stamp glitches",diagNumber(sender?.sender_local_stamp_glitches)],
-   ["Wire codec / rate",wire?.media_codec?wire.media_codec+" / "+wire.sample_rate:"Not analyzed"],
+   ["Wire codec / actual input rate",wire?.media_codec?wire.media_codec+" / "+wire.sample_rate:"Not analyzed"],
+   ["Declared PCM wire rate",wire?.wire_header_rate??"—"],
+   ["Header-only verification",r.settings?.pcm_header==="divide10"?(r.analysis?.pcm_header_verification?.verified?"Verified from PCAP":"Not verified"):"Native"],
+   ["Shim rewritten PCM records",sender?.pcm_header_result?.pcm_records??"—"],
    ["Wire frames",diagNumber(wire?.media_records)],
    ["Wire last timing residual (ms)",diagNumber(wire?.standalone_timing_metadata?.last_residual_ms)],
    ["Receiver archive",fresh?.status||"Not analyzed"],
@@ -365,6 +382,7 @@ function audioRender(r){
    ["Matched receiver session",matched?.status||"Not verified"],
    ["Reported receiver format rate",matched?.format_rates?.join(", ")|| (rx?.sessions?.length===1&&session?(session.format_rates?.join(", ")||"—"):"—")],
    ["Receiver renderer rate",matched?.renderer_rates?.join(", ")||"—"],
+   ["Renderer matches actual PCM input",matched?.renderer_matches_input==null?"—":matched.renderer_matches_input?"Yes":"No"],
    ["Receiver ALSA XRUN / sync-lost lines",matched?.alsa_xrun_lines!=null?matched.alsa_xrun_lines+" / "+matched.sync_lost_lines:"—"],
    ["Receiver cache empty / resumed",matched?.cache_empty!=null?matched.cache_empty+" / "+matched.cache_resumed:"—"],
    ["Acoustic synchronization","Not measured"]
@@ -393,12 +411,17 @@ $("audioForm").onsubmit=e=>{e.preventDefault();run("Starting diagnostic test…"
  const ip=choose("audioDevice");
  const name=devices.find(d=>d.ip===ip)?.name||ip;
  if(!audioSetup?.enabled)throw Error("Audio test runner is disabled on this server.");
- const req={ip,join_mode:$("audioJoinMode").value||"legacy",codec:$("audioCodec").value,sample_rate:Number($("audioRate").value),bitrate:Number($("audioBitrate").value),
+ const req={ip,join_mode:$("audioJoinMode").value||"legacy",codec:$("audioCodec").value,pcm_header:$("audioHeader").value||"native",sample_rate:Number($("audioRate").value),bitrate:Number($("audioBitrate").value),
  seconds:Number($("audioSeconds").value),pair:$("audioPair").value,renderer:$("audioRenderer").value,pacing:$("audioPacing").value,sink:$("audioSink").value,
  queue_frames:Number($("audioQueue").value),queue_probe:$("audioProbe").checked,tone_dbfs:Number($("audioLevel").value),
  max_volume:Number($("audioVolume").value),capture:$("audioCapture").checked,receiver_log:$("audioLog").checked,refresh_log:$("audioFresh").checked,confirm:true};
  if(req.join_mode==="modern"&&!audioSetup?.modern_join_available)throw Error("Update the Master V2 checkout first.");
- if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume below "+req.max_volume+"%. The test changes temporary group membership."))return;
+ if(req.pcm_header==="divide10"){
+  if(!audioSetup?.pcm_header_available)throw Error("Update Master V2 first.");
+  if(req.codec!=="pcm"||req.sample_rate!==44100||req.seconds>30||req.tone_dbfs!==-26||req.max_volume>35||req.renderer!=="precise"||req.pacing!=="absolute"||!req.capture)throw Error("4410 marker requires 44.1 kHz PCM, precise/absolute, at most 30 seconds, -26 dBFS, volume <=35% and PCAP.");
+ }
+ const headerNote=req.pcm_header==="divide10"?" Experimental wire marker 4410; actual PCM stays 44100.":"";
+ if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume below "+req.max_volume+"%. The test changes temporary group membership."+headerNote))return;
  const r=await api("audio-tests/start",req);
  await audioLoad(r.id);
 })};

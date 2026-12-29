@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3 — 2026-12-29
+
+- Add opt-in 4410 Hz PCM wire-marker experiment with actual 44.1 kHz input, bounded playback, capture required and no device firmware changes. Update Master V2 separately first.
+- Distinguish declared header rate from actual input rate; validate all captured PCM and metadata record counts against the temporary sender shim and preserve true input-rate timing.
+- Report receiver rates relative to actual input and explicitly distinguish wire verification from acoustic playback. Native PCM and MP3 remain unchanged.
+
 ## 0.8.2 — 2026-12-29
 
 - Add separate confirmed Master V2 updates from the fixed experiment/master-v2 branch using the configured checkout; no Lab restart. Same authenticated non-root and clean fast-forward safeguards.

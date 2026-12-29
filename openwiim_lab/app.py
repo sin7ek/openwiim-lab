@@ -443,11 +443,11 @@ def create_app(db_path=None):
                         headers={"Content-Disposition": 'attachment; filename="wiim-sys-decoded.log"'})
 
     @app.post("/api/diagnostics/wire")
-    async def diagnostic_wire(request: Request):
+    async def diagnostic_wire(request: Request,actual_rate: int | None = None):
         raw = await read_binary(request, master_wire.MAX_CAPTURE, "PCAP")
         async with lock:
             try:
-                return await asyncio.to_thread(master_wire.analyze, raw)
+                return await asyncio.to_thread(master_wire.analyze, raw,actual_rate=actual_rate)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
 

@@ -208,14 +208,14 @@ class WireTests(unittest.TestCase):
             tcp[13]=flags
             struct.pack_into("!H",tcp,14,1000)
             return bytes(12)+b"\x08\x00"+ip+tcp+body
-        def capture(raw):
+        def capture(raw,actual_rate=None):
             frames = [packet(False,100,2),packet(True,500,18)]
             for offset in range(0,len(raw),1400):
                 frames.append(packet(True,501+offset,24,raw[offset:offset+1400]))
             pcap=bytes.fromhex("d4c3b2a1")+struct.pack("<HHIIII",2,4,0,0,65535,1)
             for i,b in enumerate(frames):
                 pcap+=struct.pack("<IIII",1,i*1000,len(b),len(b))+b
-            return master_wire.analyze(pcap)["sessions"][0]
+            return master_wire.analyze(pcap,actual_rate=actual_rate)["sessions"][0]
         raw = record(False,0,0,0,0)+record(True,0,0,0,1000000000)+record(False,1,1152,1152,1030000000)+record(True,0,0,1152,1030000000)
         row=capture(raw)
         self.assertEqual(row["status"],"analyzed")
@@ -237,6 +237,17 @@ class WireTests(unittest.TestCase):
         self.assertEqual(row["media_sample_steps"],{1024:1})
         self.assertEqual(row["media_sample_step_mismatches"],0)
         self.assertAlmostEqual(row["standalone_timing_metadata"]["last_residual_ms"],0,places=5)
+        # Exact two-byte change, actual timing still calculated at 44.1 kHz.
+        tick=1000000000+round(1024*1e9/44100)
+        raw4410=bytearray(record(False,0,0,0,0,"pcm")+record(True,0,0,0,1000000000)+record(False,1,1024,1024,tick,"pcm")+record(True,0,0,1024,tick))
+        for off in (0,4152+56):
+            raw4410[off+9:off+11]=(4410).to_bytes(2,"little")
+        self.assertEqual(capture(raw4410)["status"],"not_analyzed")
+        row=capture(raw4410,44100)
+        self.assertEqual((row["sample_rate"],row["wire_header_rate"]),(44100,4410))
+        self.assertAlmostEqual(row["encoded_duration_s"],2048/44100,places=6)
+        self.assertAlmostEqual(row["standalone_timing_metadata"]["last_residual_ms"],0,places=5)
+        self.assertEqual(capture(raw4410,48000)["status"],"not_analyzed")
         mixed=record(False,0,0,0,0,"pcm")+record(False,1,1024,1024,1021333333)
         row=capture(mixed)
         self.assertEqual(row["media_codec"],"mixed")
