@@ -1,6 +1,6 @@
 # Night soak — V7.3 / Lab 0.13.3 (experimental)
 
-Run the opt-in CLI **on the NUC**, in the same local account as the Lab.
+Run the opt-in CLI **on the NUC**, in the same local account as the Lab. The [verified V7.2 reference results](docs/PCM_RESEARCH_RESULTS.md) are the starting point; the overnight result is not yet available.
 Both the Lab main branch and experiment/master-v2 must be updated. The
 existing 7.2 reference commits remain available via Git. No firmware is flashed.
 
@@ -62,7 +62,7 @@ have virtual buffer starvation; those diagnostics are retained and compared.
 Allow about 28 GiB free for worst-case full captures, plus normal headroom.
 All runs appear in the existing Lab audio history. The private
 `~/night-soak-results/<timestamp>/night-summary.zip` contains small summaries
-and comparison JSON; PCAPs, individual logs and metadata remain in
+comparison JSON and CSV; PCAPs, individual logs and metadata remain in
 `~/openwiim-lab/data/audio-tests/<run-id>/` (or the configured Lab data path).
 Send only the summary to share results. Wire hash and timing verification is
 not proof of continuous acoustic output. Receiver logs can rotate or omit events.

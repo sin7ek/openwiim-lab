@@ -1,5 +1,7 @@
 # OpenWiiM Lab — project status
 
+**Latest:** V7.2 four-receiver live PCM verified (pair and individual-channel rotation); V7.3 / Lab 0.13.3 overnight scheduler implemented, hardware validation pending. See [current research results](docs/PCM_RESEARCH_RESULTS.md) and [night soak](NIGHT_SOAK.md). Entries below preserve historical experiment conclusions; later dated results supersede earlier pending status.
+
 - Independent synthetic loopback clock client: three valid replies and
   clean master exit; client close logged an error. No physical device sync
   implied. Optional own-identity read-only app discovery status probe
@@ -195,7 +197,40 @@ The initial monitor-open error was fixed by setting the Lab system
 service's PULSE_SERVER to the same user's existing local PulseAudio
 Unix socket. No change to PCM, matrix or buffer sizes was necessary.
 Preserve the 4-block/8192-frame configuration as the live-radio baseline.
-Next: individual channel rotation, longer live soak, then separately
-sweep shorter input lead; calibrate acoustic offset and establish live
-multichannel/HW capture and mixed receiver transport independently.
+The subsequent individual-channel rotation and V7.3 implementation are
+recorded below.
 No private device identities, audio, packet captures or raw logs committed.
+
+### V7.2 individual-channel rotation — verified digital milestone (2026-12-29)
+
+The next owner-provided 120 s summary reports completed playback with the same
+4-block/8192-frame buffers, 48 kHz PCM, -18 dB source trim, 35% receiver
+volume and 1-second slots. All four full wire payload hashes matched
+(5,760,000 frames / 23,040,000 PCM bytes per receiver); 119 handoffs across
+FL, FR, C, SL, SR, HL, HR; zero clipping, ring backpressure, virtual unserved
+frames and sender stamp glitches. Sampled common candidate metadata time
+deltas were 0 ms across all six pairs. Center uses only the left output.
+Maximum accepted-sample timing residual: 6.272 ms; max host read completion
+gap: 59.966 ms; an outlier of 337.118 ms in TCP record availability at the
+surround pair is retained for investigation. Matching-time receiver log
+sessions reported no underrun/XRUN/sync-loss lines; final cache-empty at
+closure. Earlier pair rotation was subjectively confirmed gapless; this
+individual run is a digital verification result, not a measured acoustic pass.
+
+See [consolidated PCM research results](docs/PCM_RESEARCH_RESULTS.md).
+
+### V7.3 / Lab 0.13.3 — overnight buffer sweep and 8-channel input
+
+Implemented: a localhost-authenticated six-phase CLI scheduler, per-run full
+wire verification, compact aggregate ZIP and CSV, an explicit initial
+5% volume ceiling with sampled runtime monitoring, and an eight-channel
+Pulse monitor backend with strict advertised channel map. The actual
+virtual Pulse graph and six-hour hardware run remain untested. This is
+six separate one-hour sessions (plus analysis and joins), not one
+uninterrupted session. User can choose a first live-stereo rotation phase and
+a common eight-channel fixture or monitor for the remaining phases.
+Offline Master suite (46 tests), Lab and focused scheduler tests, and
+mock-DOM UI tests passed. No claims of physical receiver verification for
+V7.3, acoustic latency, automatic reconnect or WMRM 4.3 implementation.
+See [night soak](NIGHT_SOAK.md) for reproduction. Stay on the verified
+V7.2 buffer reference until a like-for-like soak supplies evidence.

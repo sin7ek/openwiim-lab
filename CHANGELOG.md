@@ -4,14 +4,14 @@
 
 - Local opt-in six-phase overnight buffer sweep, each run retaining its own full PCM wire verification, syslogs and compact summary.
 - Explicit low-volume limit at join and sampled guard during a run; never raises volume or changes saved groups.
-- Eight-channel Pulse monitor input with exact channel map; independent local players can feed different pairs. See [Night soak](NIGHT_SOAK.md).
+- Eight-channel Pulse monitor input with exact channel map; independent local players can feed different pairs. See [Night soak](NIGHT_SOAK.md). Hardware validation of this input and the complete overnight sweep remains pending.
 
 ## 0.13.2 — Listening rotation (experimental)
 
 - V7.2 routes continuous local WAV/FLAC or live stereo PCM between selected pairs or individual channels at sample-exact 1/2/4/8 s intervals. All peers stay joined and receive continuous PCM (silence when inactive); no repeat/restart at handoff.
 - Local player/radio capture through an explicit PulseAudio/PipeWire-Pulse monitor (parec), or ALSA/PipeWire/FIFO; no network media fetch by the Lab. File rotation resamples/downmixes to stereo 48 kHz. Source trim is −18 dB before configurable gain/delay/matrix.
 - New unity-front/mono-center listening preset and rotation telemetry in the compact evidence. LFE is not independently exercised. Existing native eight-channel modes unchanged.
-- Synthetic FLAC decode and real ring verification passed offline. Receiver listening, acoustic sync and live monitor on the NUC still need validation.
+- Synthetic FLAC decode and real ring verification passed offline. Subsequent owner hardware results: 120 s pair and individual-channel rotation, all four PCM payloads exact, zero virtual starvation/glitches, 119 handoffs in the individual run. Pair-rotation listening explicitly reported gapless; physical synchronization remains unmeasured. See [research findings](docs/PCM_RESEARCH_RESULTS.md).
 
 ## 0.13.1 — Independent latency sweep (experimental)
 

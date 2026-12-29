@@ -1,5 +1,21 @@
 # Roadmap
 
+## Current priority — 2026-12-29
+
+- [x] V6: 120 s four-peer live FIFO transport with exact PCM hashes and shared candidate timestamps.
+- [x] V7.1: independent input and virtual renderer buffer controls; short hardware sweeps.
+- [x] V7.2: 120 s live stereo-to-pair rotation; owner reports no perceived gaps.
+- [x] V7.2: 120 s individual-channel rotation, 119 handoffs, 4/4 exact wire payloads, zero virtual starvation and sender stamp glitches. Acoustic alignment remains open.
+- [x] V7.3 / Lab 0.13.3: implement six-phase overnight scheduler, quiet-volume guard, eight-channel local Pulse monitor and compact aggregate evidence.
+- [ ] Validate an actual eight-channel local Pulse graph on the NUC; smoke-test the new scheduler, then run [night soak](NIGHT_SOAK.md) with the 4-block/8192-frame reference and controlled shorter-buffer comparisons.
+- [ ] Analyze long-run payload, source delivery, clock, buffer and receiver-log evidence; investigate the 337 ms record-availability outlier without equating it with acoustic latency.
+- [ ] Add night-test scheduling and progress/aggregate comparison to the UI (currently CLI, ordinary runs visible in UI).
+- [ ] Measure inter-speaker timing and end-to-end latency with UMIK-1; calibrate individual channels and LFE/bass management.
+- [ ] True multichannel media/TV input and persistent operation with clock adaptation, clean recovery and rejoin.
+- [ ] Hybrid Rust and Android receiver transport on a shared presentation timeline; separately evaluate LC3plus HR and native WiiM output timing.
+
+See [research findings](docs/PCM_RESEARCH_RESULTS.md) for measured evidence and limitations. The older sections preserve milestones and historical open research questions.
+
 ## v0.1.0 — Initial preview
 - [x] SSDP and manual IP validation
 - [x] API catalog, scanner, console, raw responses
@@ -111,9 +127,12 @@ These research milestones are not release-version commitments.
 - [ ] M4b same-model, same-name hardware master A/B/A contrast with matching settings and constant receiver; passive control capture only.
 - [ ] M4b focus on TX1 identity semantics and supported SDK/firmware documentation; validate independent identity generation and session lifecycle without speculative live mutation.
 - [ ] M4b: identify the offset-304 field, validate control framing/semantics and generate a valid independent master identity; distinguish firmware and app roles.
-- [ ] M4c: simultaneous independently identifiable streams to separate receivers; verify acoustic/electrical output.
-- [ ] M5: bounded continuous realtime streaming, teardown and recovery.
-- [ ] M6: native lossless transport investigation; separate from verified MP3 and offline LC3plus.
+- [x] M4c: simultaneous separate PCM payloads on one shared timeline; four-receiver wire verification on hardware.
+- [ ] M4c: verify independent acoustic/electrical output and measured alignment.
+- [x] M5: bounded continuous realtime streaming (120 s live hardware reference).
+- [ ] M5: sustained operation, rollover, teardown and recovery.
+- [x] M6: native PCM payload verification at 48 kHz on four receivers; distinct from MP3 and offline LC3plus.
+- [ ] M6: verify physical output and investigate modern native high-resolution/lossless modes.
 - [ ] M7: measure per-receiver latency, clock drift and alignment; clock responses already observed.
 - [ ] M8: OpenSurround 5.1.2 channel routing and integration.
 - [ ] M9: investigate 7.2.4 as experimental software layout, not a firmware capability.
@@ -159,7 +178,8 @@ These research milestones are not release-version commitments.
 
 ### Master V4 follow-up
 - [x] Bounded 8-channel input + per-channel gain/delay and PCAP evidence.
-- [ ] Verify file and real-time FIFO paths on all four WiiM receivers.
+- [x] Verify four-receiver real-time FIFO path (V6, exact wire payloads).
+- [ ] Independently verify file and genuine multichannel media/TV capture on hardware.
 - [ ] Measure UMIK-1 acoustic output timing and calibrate delays.
 - [ ] Continuous live source clock adaptation and OpenSurround integration.
 
@@ -180,8 +200,8 @@ V5 uses one 8 s fixture with continuous native sample numbering, not repeated jo
   diagnostic transport smoke test passed (120 s, full payload verification,
   matching 48 kHz renderer sessions, no logged underruns/XRUN/sync loss).
   Acoustic output timing remains unmeasured.
-- [ ] Physical four-peer validation using non-repeating paced FIFO and then
-  real TV/PC multichannel input (source layout/clock verification first).
+- [x] Physical four-peer live FIFO transport and paced fixture validation at 120 s.
+- [ ] Real TV/PC multichannel input (source layout/clock verification first).
 - [ ] Hybrid OpenSurround receiver transport: prioritize the existing
   native Rust low-latency transport/receiver research, not Sendspin as the
   cinema path. Preserve the Android management/device-owner workflow;

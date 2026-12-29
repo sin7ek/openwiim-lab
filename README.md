@@ -1,17 +1,38 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.2** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.3** is a hardware-testing preview with active topology and live grouping research.
 
-## Research milestone — native stereo playback (2026-12-27)
+## Current milestone — four-receiver live PCM (2026-12-29)
+
+**V7.2 hardware reference:** 48 kHz PCM delivered to four WiiM receivers from
+one shared software-master timeline. Both 2-second receiver-pair rotation
+and 1-second individual-channel rotation have complete 120-second digital
+results (5,760,000 frames per receiver, all four payload hashes matching).
+The owner reported gapless-sounding receiver-pair handoffs. Individual-channel
+rotation recorded 119 handoffs with zero virtual starvation and sender stamp
+glitches. Acoustic latency/synchrony and true 5.1.2 playback remain unmeasured.
+
+**V7.3 / Lab 0.13.3:** six-phase overnight buffer sweep and explicit local
+eight-channel Pulse monitor are implemented; their long-run hardware
+validation is pending. The existing V7.2 configuration is the reference.
+
+- [Research findings and measured results](docs/PCM_RESEARCH_RESULTS.md)
+- [Project status and previous experiments](PROJECT_STATUS.md)
+- [Roadmap](ROADMAP.md)
+- [Changelog](CHANGELOG.md)
+- [Night soak and multichannel PulseAudio setup](NIGHT_SOAK.md)
+- [Experimental Master implementation and research notes](https://github.com/sin7ek/openwiim-lab/tree/experiment/master-v2)
+
+## Earlier research milestone — native stereo playback (2026-12-27)
 
 An isolated software-master experiment on the owner's Debian NUC repeatedly
 played native MP3 test tones and recognizable stereo music on a WiiM Mini
 using TCP 26001 and a recorded Pro control handshake. The first 440-byte
 outbound control record was sufficient to register the reference master
 identity; Join API or SearchGroup alone left the master UUID empty.
-This is a hardware proof of concept, not a shipped sender: independent master
-identity, multiple streams, continuous playback, lossless and measured sync
-remain open. The earlier LC3plus HR/UDP result is a separate research mode.
+At that point this was a hardware proof of concept, not a shipped sender.
+The later four-receiver PCM work above extends the experiment; permanent
+operation and measured acoustic sync remain open. The earlier LC3plus HR/UDP result is a separate research mode.
 See [native stereo and master identity research](docs/NATIVE_STEREO_RESEARCH.md).
 
 ## Quick start (Debian/Linux)
