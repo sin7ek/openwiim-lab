@@ -84,7 +84,7 @@ static unsigned char *load(const char *path) {
 }
 void mv2_header_init(void) {
     resolve();
-    carrier=load("/pcm-bridge/front.pcm");
+    carrier=load("/pcm-bridge/carrier.pcm");
     for (unsigned i=0;i<MV3_COUNT;i++) {
         peers[i].selected_fd=-1;
         peers[i].pair=load(mv3_config[i].path);
@@ -141,17 +141,29 @@ static struct connection *media(int fd) {
     die("MV3_FAIL unexpected media peer\n");
     return NULL;
 }
+static void transform_failure(struct connection *c,const struct mv3_state *s,int reason) {
+    char line[256];
+    const char *why=reason==MV3_BAD_HEADER?"header":reason==MV3_BAD_POSITION?"position":
+        reason==MV3_OUT_OF_RANGE?"bounds":reason==MV3_BAD_CARRIER?"carrier":"unknown";
+    snprintf(line,sizeof(line),
+        "MV3_FAIL reason=%s index=%u pcm=%u meta=%u pos=%u size=%u seq=%u sample=%u byte=%u expected=%u\n",
+        why,(unsigned)(c-peers),s->h.pcm,s->h.meta,s->h.pos,s->h.size,s->seq,s->sample,
+        s->bad_byte,s->expected_byte);
+    die(line);
+}
 static void preview(struct connection *c,const void *p,size_t n) {
     if(n>LIMIT) die("MV3_FAIL oversized write\n");
     struct mv3_state candidate=c->stream;
-    if(mv3_transform(&candidate,p,c->output,n,carrier,c->pair,MV3_BYTES,
-                     mv3_config[c-peers].marker))
-        die("MV3_FAIL unexpected record or source PCM\n");
+    int rc=mv3_transform(&candidate,p,c->output,n,carrier,c->pair,MV3_BYTES,
+                     mv3_config[c-peers].marker);
+    if(rc) transform_failure(c,&candidate,rc);
 }
 static void commit(struct connection *c,const void *p,ssize_t n) {
-    if(n>0 && mv3_transform(&c->stream,p,NULL,(size_t)n,carrier,c->pair,MV3_BYTES,
-                           mv3_config[c-peers].marker))
-        die("MV3_FAIL parser state\n");
+    if(n>0) {
+        int rc=mv3_transform(&c->stream,p,NULL,(size_t)n,carrier,c->pair,MV3_BYTES,
+                           mv3_config[c-peers].marker);
+        if(rc) transform_failure(c,&c->stream,rc);
+    }
 }
 static size_t flatten(struct connection *c,const struct iovec *iov,size_t count) {
     if(count>1024) die("MV3_FAIL oversized vector\n");

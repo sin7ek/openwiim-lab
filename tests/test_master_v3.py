@@ -31,7 +31,17 @@ class MultiTests(unittest.TestCase):
                     else:
                         self.assertTrue(any(slot))
                         self.assertFalse(any(slot[(1-j%2)*2::4]))
-            self.assertEqual((root/"test.pcm").read_bytes(),(bridge/"front.pcm").read_bytes())
+            carrier=(bridge/"carrier.pcm").read_bytes()
+            self.assertEqual((root/"test.pcm").read_bytes(),carrier)
+            self.assertNotEqual(carrier,(bridge/"front.pcm").read_bytes())
+            self.assertEqual(len(carrier),48000*8*4)
+            self.assertTrue(all(any(carrier[i:i+4096]) for i in range(0,len(carrier),4096)))
+            self.assertEqual(result["carrier"]["bytes"],len(carrier))
+            # Regression: old carrier goes silent at two seconds, first
+            # completely silent record 94. New carrier is nonzero there.
+            offset=94*4096
+            self.assertFalse(any((bridge/"front.pcm").read_bytes()[offset:offset+4096]))
+            self.assertTrue(any(carrier[offset:offset+4096]))
     def test_duplicate_receiver_rejected(self):
         with self.assertRaises(ValueError):
             mv3.config(dict(master="192.168.1.140",targets=[
@@ -59,9 +69,15 @@ int main(void) {
     frame[12]=1;frame[17]=4;
     assert(!mv3_transform(&x,frame,out,4152,src,a,sizeof(src),4800));
     assert(x.h.pcm==2);
-    frame[12]=2;assert(mv3_transform(&x,frame,out,4152,src,a,sizeof(src),4800));
+    frame[12]=2;assert(mv3_transform(&x,frame,out,4152,src,a,sizeof(src),4800)==MV3_BAD_POSITION);
     struct mv3_state z={0};frame[12]=frame[17]=0;frame[56]=9;
-    assert(mv3_transform(&z,frame,out,4152,src,a,sizeof(src),4800));
+    assert(mv3_transform(&z,frame,out,4152,src,a,sizeof(src),4800)==MV3_BAD_CARRIER);
+    assert(z.h.pos==56 && z.bad_byte==9 && z.expected_byte==123);
+    struct mv3_state silence={0}; unsigned char zeros[8192]={0};
+    frame[56]=123;
+    assert(!mv3_transform(&silence,frame,out,4152,src,zeros,sizeof(src),4800));
+    for(int i=56;i<4152;i++) assert(out[i]==0);
+    assert(silence.h.pcm==1);
     return 0;
 }'''
         with tempfile.TemporaryDirectory() as d:

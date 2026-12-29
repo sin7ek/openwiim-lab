@@ -505,3 +505,19 @@ acoustic sync are not established until measured. If a join fails, manually
 check groups before retrying. No volume set; the synthetic leader advertises
 the minimum initial receiver volume. The existing V2 fixed-port lock is
 shared so the two experiments cannot run together.
+
+### V3.0.1 – continuous internal carrier and precise strict-failure diagnostics
+
+First four-device hardware test: all modern joins/readbacks succeeded.
+Each peer emitted 94 complete 1024-frame PCM records (96,256 frames),
+and all four captured payloads exactly matched their generated prefixes.
+The run aborted at 2.0053 seconds with a generic strict router error.
+This is the first fully silent record of the previous front-pair carrier
+(record 94); the actual rejected native bytes were not transmitted/captured,
+so a silence optimization or alternate native framing is a hypothesis.
+V3.0.1 uses the proven continuous V2 diagnostic carrier independently of
+the four routed pair fixtures. Actual routed tones and silence stay identical.
+The parser still rejects altered carrier bytes, unexpected record types,
+invalid sequence/sample positions or bounds; logs identify which check failed.
+The hardware run is still required. Common metadata timestamps matched
+across peers, but network timing is not acoustic synchronization.

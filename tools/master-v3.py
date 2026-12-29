@@ -92,9 +92,17 @@ def prepare(cfg,work,result):
     bridge=work/"bridge"
     route=v2.route_pcm(source,bridge,RATE)
     source.unlink()
-    shutil.copyfile(bridge/"front.pcm",work/"test.pcm")
+    # Native A31 must see a continuous diagnostic carrier, independent of
+    # channel selection. Evidence (13): all four exact prefixes stopped
+    # at record 94, the first wholly silent record of the old front carrier.
+    # A31's exact reaction to silence was not captured; avoid that condition
+    # while keeping strict validation and the real routed output unchanged.
+    v2.make_tone(bridge/"carrier.pcm",RATE,cfg["seconds"],-26,"front")
+    shutil.copyfile(bridge/"carrier.pcm",work/"test.pcm")
     def digest(p):
         with p.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
+    result["carrier"]={"type":"continuous-front-diagnostic","sha256":digest(bridge/"carrier.pcm"),
+                       "bytes":route["bytes_per_pair"]}
     result["routes"]=[dict(t,role=ROLES[t["pair"]],channels=list(v2.ROUTES[t["pair"]][:2]),
                            expected_sha256=digest(bridge/(t["pair"]+".pcm")),
                            expected_bytes=route["bytes_per_pair"],wire_rate=RATE//10 if t["header"]=="divide10" else RATE)
@@ -140,7 +148,7 @@ def run(cfg,work,result,root):
           queue_frames=8192,seconds=cfg["seconds"],tone_dbfs=-26,pair="front",master=cfg["master"])
     tools,exe=v2.build(b,args,work,root,min(volumes),router=True)
     proc=None; thread=None; ready=threading.Event()
-    lines=set(); finals={}; points=[]; queues=[]; glitches=0
+    lines=set(); finals={}; points=[]; queues=[]; glitches=0; router_failures=[]
     try:
         # Same fixed ports, native instance and clock as V2; one independent socket per receiver.
         cmd=[tools["timeout"],"--foreground",f'{cfg["seconds"]+95}s',
@@ -159,6 +167,8 @@ def run(cfg,work,result,root):
                 for marker in ("WMRM INIT OK","MV2_HEADER_INIT OK","PCM WRITE OK",
                                "ENCODER MODE 0","ENCODER MODE NOT ZERO","MV3_FAIL","MV2_HEADER_FAIL"):
                     if marker in line: lines.add(marker)
+                if "MV3_FAIL" in line and len(router_failures)<16:
+                    router_failures.append(line.strip()[:400])
                 if "WMRM INIT OK" in line: ready.set()
                 if "Stamp Glitch Detect" in line: glitches+=1
                 m=FINAL.search(line)
@@ -226,7 +236,7 @@ def run(cfg,work,result,root):
     finally:
         v2.stop_process(proc)
         if thread: thread.join(timeout=3)
-        result.update(markers=sorted(lines),sender_local_stamp_glitches=glitches,input_timing=points,
+        result.update(markers=sorted(lines),router_failures=router_failures,sender_local_stamp_glitches=glitches,input_timing=points,
                       virtual_queue_samples=queues,peer_results=[dict(result["routes"][i],**finals.get(i,{}))
                       for i in range(len(targets))])
         if proc: result.setdefault("exit_code",proc.poll())
@@ -244,7 +254,7 @@ def main():
     if args.config.stat().st_size>32768: parser.error("Configuration too large")
     cfg=config(json.loads(args.config.read_text()))
     if args.report and args.report.exists(): parser.error("Report already exists")
-    result=dict(version="3.0.0-experimental",settings=cfg,expected_frames=RATE*cfg["seconds"],
+    result=dict(version="3.0.1-experimental",settings=cfg,expected_frames=RATE*cfg["seconds"],
         sender_pass=False,receiver_audio_verified=False,receiver_sync_verified=False,join_attempted=False)
     try:
         with tempfile.TemporaryDirectory(prefix="master-v3-") as directory:
