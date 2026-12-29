@@ -31,6 +31,8 @@ REPO = HERE.parent
 SOURCE = REPO / "research/native-pcm-milestone"
 V2_SOURCE = REPO / "research/master-v2"
 RATES = (44100, 48000)
+# Own synthetic identity, already embedded in cb6 node+36. No device ID substitution.
+MASTER_UUID = "A05300000000000000000001"
 QUEUE_CAPACITIES = (2048, 4096, 8192)
 MAX_SECONDS = 120
 ROUTES = {
@@ -128,6 +130,8 @@ def make_tone(path, rate, seconds, dbfs, pair):
 def generated_assembly(base, rate, bitrate, volume, pacing, codec="mp3"):
     asm = base.assembly((SOURCE / "wmrm-pcm-clocked.S").read_text(),
                         bitrate, volume, rate, pacing, codec)
+    if asm.count(f'    .org node+36\n    .asciz "{MASTER_UUID}"') != 1:
+        raise ValueError("Synthetic master UUID differs from identity fixture")
     # The accepted count is still in v0 after the pointer/count updates.
     # Preserve it through the instrumentation call so pacing remains unchanged.
     mark = "    subu $s3,$s3,$v0\n    li $s5,100\n"
@@ -269,6 +273,15 @@ def legacy_api(ip, command):
         return body.decode()
     finally:
         conn.close()
+
+
+def join_command(master, mode):
+    master = is_local_private(master)
+    if mode == "legacy":
+        return f"ConnectMasterAp:JoinGroupMaster:eth{master}:wifi0.0.0.0"
+    if mode == "modern":
+        return f"multiroom:JoinGroup:IP={master}:uuid={MASTER_UUID}"
+    raise ValueError("Unsupported join mode")
 
 
 def join_result(response):
@@ -439,7 +452,8 @@ def run(args, work, result):
             raise RuntimeError("Master stopped before join")
         joined = True  # even if response times out, a join may have occurred
         result["join_attempted"] = True
-        response = base.api(args.receiver, f"ConnectMasterAp:JoinGroupMaster:eth{args.master}:wifi0.0.0.0")
+        print("JOIN API mode:", args.join_mode, flush=True)
+        response = base.api(args.receiver, join_command(args.master, args.join_mode))
         result.update(join_result(response))
         print("JOIN acknowledged:", result["join_ack_ok"], flush=True)
         # JSON encoding keeps newline/control characters from masquerading as log events.
@@ -548,6 +562,8 @@ def main():
                       help="PCM uses the verified, unmodified native A31 library")
     test.add_argument("--bitrate", type=int, choices=(128, 320),
                       help="MP3 bitrate only (default: 320 kbps)")
+    test.add_argument("--join-mode", choices=("legacy", "modern"), default="legacy",
+                      help="modern: explicitly test multiroom:JoinGroup using own lab UUID; hardware unverified")
     test.add_argument("--api-scheme", choices=("https","http"), default="https",
                       help="explicit http for older local devices; no automatic fallback")
     test.add_argument("--seconds", type=int, choices=range(1, MAX_SECONDS + 1), metavar="1..120", default=12)
@@ -579,6 +595,8 @@ def main():
                 parser.error(f"Report not found: {path}")
         print(json.dumps(compare_reports(args.reports),indent=2))
         return 0
+    if args.join_mode == "modern" and args.api_scheme != "https":
+        parser.error("--join-mode modern requires the local HTTPS API")
     if args.codec == "pcm" and args.bitrate is not None:
         parser.error("--bitrate is for MP3 only")
     if args.codec == "mp3" and args.bitrate is None:
@@ -592,7 +610,7 @@ def main():
     if args.report and args.report.exists():
         parser.error("Report already exists; choose a fresh filename")
     result = {"version": "2.0.0-experimental", "settings": {
-        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme")
+        k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme","join_mode")
         }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
         "receiver_audio_verified": False, "receiver_sync_verified": False}
     if not args.run:
