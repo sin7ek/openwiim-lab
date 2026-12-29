@@ -526,3 +526,32 @@ across peers, but network timing is not acoustic synchronization.
 Playback state is observational during explicit local joins; group flag, named
 identity, volume and known existing followers are checked. Standalone playback
 can be replaced. See [Master V4](MASTER_V4.md) for bounded live/file input.
+
+### V4.1 channel matrix
+
+`tools/master-v4.py` accepts an optional `matrix` object in its config. Without it
+the original reference mapping remains unchanged. Each of the four existing pair
+keys must have two eight-element rows in FL FR C LFE SL SR HL HR order. Coefficients
+are finite linear amplitudes in [-1,1]. Gain and delay are applied per input (with
+input saturation), then the rows are summed, rounded and saturated to signed 16-bit.
+The host report contains row labels, coefficients, input and output peak/clipping
+counts and conservative full-scale sum bounds. No receiver role or timing protocol
+changes.
+
+Example home theater preset:
+
+```json
+{
+  "front": [[0.5,0,0,0.5,0,0,0,0], [0,0.5,0,0.5,0,0,0,0]],
+  "center-sub": [[0,0,1,0,0,0,0,0], [0,0,1,0,0,0,0,0]],
+  "surround": [[0,0,0,0,1,0,0,0], [0,0,0,0,0,1,0,0]],
+  "height": [[0,0,0,0,0,0,1,0], [0,0,0,0,0,0,0,1]]
+}
+```
+
+This blends LFE with both front outputs (6.02 dB attenuation on each contributing
+signal for sum headroom at unity gains), and presents mono C on both Center outputs.
+This is stereo LFE mixing, not a discrete subwoofer channel or bass management.
+Apply additional channel gain/delay or a custom row only after checking headroom.
+No resampling or automatic speaker crossover is added. Dense matrices may increase
+CPU usage on the NUC; check queue and capture diagnostics before long live runs.

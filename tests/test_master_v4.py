@@ -39,6 +39,40 @@ class V4Tests(unittest.TestCase):
         self.assertEqual(second[1],0)
         self.assertEqual(second[2*(1200-1024)+1],8)
 
+    def test_theater_matrix_all_single_channel_impulses(self):
+        c=config(matrix=v.pcm_matrix.preset("theater"))
+        expected=[("front",0,5000),("front",1,5000),("center-sub",0,10000),
+                  ("front",0,5000),("surround",0,10000),("surround",1,10000),
+                  ("height",0,10000),("height",1,10000)]
+        for i,(pair,side,value) in enumerate(expected):
+            d=v.DSP(c)
+            raw=[0]*8;raw[i]=10000
+            outputs=d.process(block(raw))
+            for p,payload in outputs.items():
+                samples=array.array("h");samples.frombytes(payload)
+                expected_pair=[0,0]
+                if p==pair:expected_pair[side]=value
+                if i==2 and p=="center-sub":expected_pair=[10000,10000]
+                if i==3 and p=="front":expected_pair=[5000,5000]
+                self.assertEqual(list(samples[:2]),expected_pair,(i,p))
+                self.assertEqual(list(samples),expected_pair*v.BLOCK)
+        self.assertEqual(v.pcm_matrix.headroom(c["matrix"],c["gain_db"])["front"],[1,1])
+
+    def test_custom_matrix_delay_and_output_clipping(self):
+        m=v.pcm_matrix.preset()
+        m["front"]=[[1,0,0,1,0,0,0,0],[0,0,-1,0,0,0,0,0]]
+        c=config(matrix=m,delay_ms=[0,0,0,1,0,0,0,0])
+        d=v.DSP(c)
+        samples=array.array("h");samples.frombytes(d.process(block([20000,0,-100,20000,0,0,0,0]))["front"])
+        self.assertEqual(list(samples[:2]),[20000,100])
+        self.assertEqual(list(samples[96:98]),[32767,100])
+        self.assertEqual(d.clipped,[0]*8)
+        self.assertEqual(d.output_clipped["front"],[1024-48,0])
+        self.assertEqual(d.output_peaks["front"],[32767,100])
+        for bad in ({}, {"front":[]}, {**m,"front":[[0]*8,[0]*7+[float("inf")]]},
+                    {**m,"front":[[0]*8,[0]*7+[True]]}, {**m,"front":[[0]*8,[0]*7+[1.1]]}):
+            with self.assertRaises(ValueError):config(matrix=bad)
+
     def test_validation(self):
         for kw in (dict(gain_db=[0]*7),dict(delay_ms=[0]*7+[251]),dict(gain_db=[float("nan")]*8),dict(source="url")):
             with self.assertRaises(ValueError):config(**kw)

@@ -23,11 +23,14 @@ from contextlib import ExitStack
 spec=importlib.util.spec_from_file_location("mv3",Path(__file__).with_name("master-v3.py"))
 v3=importlib.util.module_from_spec(spec);spec.loader.exec_module(v3)
 v2=v3.v2
+matrix_spec=importlib.util.spec_from_file_location("pcm_matrix",Path(__file__).with_name("pcm_matrix.py"))
+pcm_matrix=importlib.util.module_from_spec(matrix_spec);matrix_spec.loader.exec_module(pcm_matrix)
 RATE=48000
 CHANNELS=("FL","FR","C","LFE","SL","SR","HL","HR")
 BLOCK=1024
 PREBUFFER=32*BLOCK
-VERSION="4.0.0-experimental"
+VERSION="4.1.0-experimental"
+MATRIX_AVAILABLE=True
 
 
 def settings(raw):
@@ -43,17 +46,23 @@ def settings(raw):
         return values
     gains=numbers("gain_db",-60,12)
     delays=numbers("delay_ms",0,250)
-    return dict(v3.config(raw),source=source,gain_db=gains,delay_ms=delays)
+    matrix=pcm_matrix.validate(raw.pop("matrix",pcm_matrix.preset()))
+    return dict(v3.config(raw),source=source,gain_db=gains,delay_ms=delays,matrix=matrix)
 
 
 class DSP:
-    """Fixed sample-domain gain/delay, no resample or automatic channel remap."""
+    """Sample-domain gain/delay followed by an explicit stereo routing matrix."""
     def __init__(self,cfg):
         self.gains=[10**(x/20) for x in cfg["gain_db"]]
         self.delays=[round(x*RATE/1000) for x in cfg["delay_ms"]]
         self.history=[array.array("h",[0])*n for n in self.delays]
         self.clipped=[0]*8
         self.peaks=[0]*8
+        self.matrix=cfg["matrix"]
+        self.mixers={p:[[(i,w) for i,w in enumerate(row) if w] for row in rows]
+                     for p,rows in self.matrix.items()}
+        self.output_clipped={p:[0,0] for p in self.matrix}
+        self.output_peaks={p:[0,0] for p in self.matrix}
     def process(self,raw):
         if len(raw)!=BLOCK*16: raise ValueError("Expected complete 1024-frame block")
         samples=array.array("h");samples.frombytes(raw)
@@ -76,9 +85,33 @@ class DSP:
             self.peaks[i]=max(self.peaks[i],max(map(abs,values)))
             channels.append(values)
         pairs={}
-        for pair,route in v2.ROUTES.items():
+        for pair,mixers in self.mixers.items():
             a=array.array("h",[0])*(BLOCK*2)
-            a[::2]=channels[route[2]];a[1::2]=channels[route[3]]
+            for c,terms in enumerate(mixers):
+                if len(terms)==1 and terms[0][1]==1:
+                    out=channels[terms[0][0]]
+                elif not terms:
+                    out=array.array("h",[0])*BLOCK
+                else:
+                    active=[(channels[i],w) for i,w in terms]
+                    out=array.array("h")
+                    clipped=0
+                    if len(active)==1:
+                        x,a1=active[0]
+                        mixed=(round(v*a1) for v in x)
+                    elif len(active)==2:
+                        (x,a1),(y,a2)=active
+                        mixed=(round(v*a1+w*a2) for v,w in zip(x,y))
+                    else:
+                        weights=[w for _,w in active]
+                        mixed=(round(sum(v*w for v,w in zip(frame,weights)))
+                               for frame in zip(*(values for values,_ in active)))
+                    for scaled in mixed:
+                        clipped+=not -32768<=scaled<=32767
+                        out.append(max(-32768,min(32767,scaled)))
+                    self.output_clipped[pair][c]+=clipped
+                self.output_peaks[pair][c]=max(self.output_peaks[pair][c],max(map(abs,out)))
+                a[c::2]=out
             if sys.byteorder!="little":a.byteswap()
             pairs[pair]=a.tobytes()
         return pairs
@@ -118,7 +151,8 @@ class Source:
         shutil.copyfile(self.bridge/"carrier.pcm",work/"test.pcm")
         with (self.bridge/"carrier.pcm").open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
         result["carrier"]={"type":"continuous-front-diagnostic","sha256":digest,"bytes":self.total*4}
-        result["routes"]=[dict(t,role=v3.ROLES[t["pair"]],channels=list(v2.ROUTES[t["pair"]][:2]),
+        result["routes"]=[dict(t,role=v3.ROLES[t["pair"]],channels=[pcm_matrix.label(row) for row in cfg["matrix"][t["pair"]]],
+            matrix=cfg["matrix"][t["pair"]],
             expected_sha256=None,expected_bytes=self.total*4,
             wire_rate=RATE//10 if t["header"]=="divide10" else RATE) for t in cfg["targets"]]
         header=(["#define MV4_LIVE 1"] if self.live else [])+[
@@ -219,6 +253,9 @@ class Source:
         self.result["input"]={"source":self.cfg["source"],"frames":self.frames,"expected_frames":self.total,
               "complete":complete,"sha256":self.input_hash.hexdigest(),"clipped_samples":self.dsp.clipped,
               "peak_abs":self.dsp.peaks,"delay_frames":self.dsp.delays,"gain_db":self.cfg["gain_db"],
+              "matrix":self.cfg["matrix"],"output_clipped_samples":self.dsp.output_clipped,
+              "output_peak_abs":self.dsp.output_peaks,
+              "full_scale_peak_bound":pcm_matrix.headroom(self.cfg["matrix"],self.cfg["gain_db"]),
               "error":self.error,"elapsed_s":round(self.ended-self.started,3) if self.ended and self.started else None}
         for t in self.result.get("routes",[])+self.result.get("peer_results",[]):
             t["expected_sha256"]=self.hashes[t["pair"]].hexdigest() if complete else None
