@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.7.0** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.0** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -459,3 +459,63 @@ firmware updates or claim receiver audio or acoustic synchronization from sender
 success. Verify the player is standalone afterwards. All channel-pair tests
 remain single stereo-stream experiments until multireceiver routing and
 microphone measurements are validated.
+
+
+## System & updates (0.8.0)
+
+The **System & updates** tab displays the installed Git revision and offers an
+explicit check against the official `sin7ek/openwiim-lab` HTTPS main branch.
+Installation is opt-in (`OPENWIIM_SELF_UPDATE=1` plus a configured password,
+non-root process, and service supervisor). It uses a clean, code-only Git
+fast-forward, confirms the exact fetched commit, then requests normal Uvicorn
+shutdown. The browser verifies the new process identity and revision before
+reloading. No root privileges or arbitrary commands are needed. Do not enable
+this feature for a manually run or unsupervised process. The official upstream
+maintainers are trusted to supply code. Keep the password private and restrict
+access to the trusted LAN or SSH tunnel; do not expose this port to the Internet.
+
+For the installed system `openwiim-lab.service` with an EnvironmentFile:
+
+```bash
+sudo mkdir -p /etc/systemd/system/openwiim-lab.service.d
+sudo tee /etc/systemd/system/openwiim-lab.service.d/updates.conf >/dev/null <<'EOF'
+[Service]
+Restart=always
+Environment=OPENWIIM_SELF_UPDATE=1
+UMask=0077
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart openwiim-lab
+```
+
+For a user unit use the corresponding `systemctl --user edit openwiim-lab`
+and `systemctl --user restart openwiim-lab`; keep the existing authentication,
+LAN binding, feature flags, DB path and capture permissions. Updates are refused
+when an audio test is active, a tracked change exists, current main is not an
+ancestor of fetched main, an unexpected origin is configured, or requirements
+change. In those cases use the terminal to resolve the issue. No automated
+pip install, forced checkout or rollback. If the restart does not succeed,
+inspect `systemctl status openwiim-lab` and `journalctl -u openwiim-lab`.
+
+**Log viewer:** The Audio tests page can show filtered last matching lines from
+completed-run `sender.log`, `capture.log`, and `receiver-decoded.log` directly.
+Diagnostics supports opening a fetched/imported archive's decoded contents in
+memory. The System page reads the local `data/service.log` written by the
+standard module launcher (2 MiB rotation, three backups), not the system-wide
+journal. The server scans at most the last 16 MiB per log and returns at most
+1000 matching lines with long lines shortened; original evidence remains
+available for download. Logs may contain private information. View explicitly,
+use the search filter, and review/redact before sharing. No remote log export.
+
+### Next PCM experiment (not a live feature)
+
+The owner-provided Center test reports a 44,100-Hz PCM stream, a 441,000-Hz
+receiver-format interpretation and 192,000-Hz DMix/renderer initialization.
+The captured A31 media header has bytes `22 44 ac 00` at offsets 8–11; bytes
+9–10 are the observed 16-bit little-endian 44,100 marker. A controlled candidate
+experiment would replace only those two bytes with `3a 11` (4,410), keeping
+1,024-frame payloads, real 44,100-Hz audio, sequence/sample positions and clock
+unchanged. This is not a validated protocol specification. Do not set the
+actual input sample rate to 4,410. Test only on one standalone owned device at
+low level, verify PCAP and receiver logs, and reject any unsupported rate or
+framing. No live header rewrite has been integrated in this version.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — 2026-12-29
+
+- Add authenticated, opt-in System & updates page: inspect current revision, explicitly check official main, apply clean code-only fast-forwards and request a supervised restart; verify the new process before reloading.
+- Refuse updates during audio tests, unconfirmed revisions, divergent or modified worktrees, mismatched origins and changed dependency files. No root commands or arbitrary refs.
+- Add in-browser literal search and bounded text views for decoded receiver logs, per-run sender/capture/receiver logs and private rotating Lab service logs.
+- Document the next PCM header-only rate experiment: observed 44,100 Hz field vs candidate 4,410 marker, unchanged actual PCM and clock. No live header substitution yet.
+
 ## 0.7.0 — 2026-12-29
 
 - Add opt-in non-root Master V2 Audio tests UI, typed presets, cancellation, automatic filtered dumpcap acquisition, before/after receiver archive fingerprints, local report analysis and per-run private ZIP bundles.

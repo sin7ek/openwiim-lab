@@ -148,3 +148,10 @@ These research milestones are not release-version commitments.
 - [ ] Promote the 8192-frame absolute-pacing MP3 prototype after multi-receiver playback and measured synchronization.
 - [ ] Compare native modern PCM references with A31 PCM on Pro/Mini; receiver initialization remains unresolved.
 - [ ] Integrate UMIK-1 acoustic checks and independent channel-routing verification before any 5.1.2 playback claim.
+
+
+## Maintenance and PCM format research
+
+- [x] Opt-in fast-forward UI update and supervised restart; local rotating service log and receiver/test text viewers (0.8.0).
+- [ ] Hardware validation of live UI update/restart on the NUC; manual recovery when dependency changes or service startup fails.
+- [ ] Isolate the native WMRM PCM media header at its emission path and test nominal 44,100 versus candidate 4,410 rate marker without changing true sample count or timebase. Confirm receiver format, cache-empty events, complete TCP capture and audible/acoustic results before any adoption. Repeat with 48,000/4,800 if informative.

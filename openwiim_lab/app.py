@@ -20,7 +20,7 @@ from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as
 from .group_control import profile_plan, activation_command, verified, uuid_key
 from .research import (PROBES, summarize, preview_height_pair, plan_height_create,
                        verify_height_create, backup_profiles, plan_height_delete, verify_height_delete)
-from . import firmware, transport, ota_capture, syslog, master_wire, master_report, audio_tests
+from . import firmware, transport, ota_capture, syslog, master_wire, master_report, audio_tests, maintenance
 
 STATIC = Path(__file__).parent / "static"
 
@@ -73,6 +73,11 @@ class CompareRequest(BaseModel):
     ignore_volatile: bool = True
 
 
+class ApplyUpdate(BaseModel):
+    revision: str = Field(pattern=r"^[0-9a-f]{40,64}$")
+    confirm: bool = False
+
+
 def create_app(db_path=None):
     store = Store(db_path or os.environ.get("OPENWIIM_DB", "data/lab.sqlite3"))
     mask_path = Path(os.environ.get("OPENWIIM_SYSLOG_MASK_FILE", str(store.path.parent / "syslog-mask.bin")))
@@ -83,6 +88,11 @@ def create_app(db_path=None):
     profile_write = height_control and os.environ.get("OPENWIIM_PROFILE_WRITE") == "1"
     audio_runner = audio_tests.Runner(store.path.parent / "audio-tests", mask_path,
                                        enabled=os.environ.get("OPENWIIM_AUDIO_TESTS") == "1" and os.geteuid() != 0)
+
+    updater = maintenance.Updater(Path(__file__).resolve().parents[1],
+                                 enabled=bool(password) and os.environ.get("OPENWIIM_SELF_UPDATE") == "1")
+    update_busy = False
+    restart_pending = False
 
     @asynccontextmanager
     async def lifespan(app):
@@ -113,6 +123,8 @@ def create_app(db_path=None):
             if not valid:
                 return JSONResponse({"detail": "Authentication required."}, status_code=401,
                                     headers={"WWW-Authenticate": 'Basic realm="OpenWiiM Lab"'})
+        if request.method == "POST" and (update_busy or restart_pending):
+            return JSONResponse({"detail":"An update or restart is in progress."}, status_code=409)
         # Do not let another browser operation issue device commands during an active test.
         if (audio_runner.task and not audio_runner.task.done() and request.method == "POST"
                 and not request.url.path.startswith("/api/audio-tests/")):
@@ -472,6 +484,68 @@ def create_app(db_path=None):
                 return await asyncio.to_thread(transport.analyze, raw)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/system/status")
+    async def system_status():
+        info = await asyncio.to_thread(updater.status)
+        return {**info, "version": __version__, "busy": update_busy or restart_pending,
+                "service_log_available": (store.path.parent / "service.log").is_file()}
+
+    @app.post("/api/system/check")
+    async def system_check():
+        nonlocal update_busy
+        if not updater.enabled:
+            raise HTTPException(403,"Self-update is not enabled for this supervised service.")
+        if update_busy or restart_pending or lock.locked() or (audio_runner.task and not audio_runner.task.done()):
+            raise HTTPException(409,"Wait for the current operation to finish.")
+        update_busy = True
+        try:
+            async with lock:
+                return await asyncio.to_thread(updater.check)
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        finally:
+            update_busy = False
+
+    @app.post("/api/system/update")
+    async def system_update(req: ApplyUpdate):
+        nonlocal update_busy, restart_pending
+        if not updater.enabled or not req.confirm:
+            raise HTTPException(403,"Enable self-update and explicitly confirm the revision.")
+        if update_busy or restart_pending or lock.locked() or (audio_runner.task and not audio_runner.task.done()):
+            raise HTTPException(409,"Wait for the current operation to finish.")
+        update_busy = True
+        try:
+            async with lock:
+                result = await asyncio.to_thread(updater.apply,req.revision)
+                restart_pending = True
+                asyncio.get_running_loop().call_later(1.0,maintenance.request_restart)
+                return result
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        finally:
+            update_busy = False
+
+    @app.get("/api/system/log")
+    async def system_log(q: str = "", limit: int = 250):
+        try:
+            return await asyncio.to_thread(maintenance.log_tail,store.path.parent / "service.log",q,limit)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(404,"Service log not available.") from exc
+
+    @app.get("/api/audio-tests/runs/{rid}/logs/{name}")
+    async def audio_test_log(rid: str,name: str,q: str = "",limit: int = 250):
+        if name not in maintenance.RUN_LOGS:
+            raise HTTPException(404,"Unknown text log.")
+        try:
+            path = audio_runner.file(rid,name)
+            return await asyncio.to_thread(maintenance.log_tail,path,q,limit)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(404,"Run log not available.") from exc
 
     @app.get("/api/audio-tests/info")
     async def audio_test_info():

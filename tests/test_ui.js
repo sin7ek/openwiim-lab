@@ -79,4 +79,16 @@ assert.equal(audioRequest.sample_rate,44100);assert.equal(audioRequest.seconds,3
 assert(confirmation.includes("diagnostic tone"));assert(ids.audioRunStatus.textContent.includes("COMPLETED"));
 ids.audioBundle.click();await flush();assert(downloads.at(-1).endsWith(".zip"));
 ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.audioQueue.value,"2048");assert.equal(ids.audioProbe.checked,false);
-console.log("JS mock-DOM monitor, activation, diagnostics and audio test form passed");})().catch(e=>{console.error(e);process.exit(1)});
+// New maintenance and local text inspection controls.
+ctx.fetch=async(path,opts)=>({ok:true,json:async()=>{
+ if(path.endsWith("/system/status"))return {enabled:true,head:"b".repeat(40),branch:"main",version:"0.8.0",instance:"old",service_log_available:true};
+ if(path.endsWith("/system/check"))return {state:"available",can_update:true,head:"b".repeat(40),candidate:"c".repeat(40),changed_files:4};
+ if(path.includes("/system/log?"))return {lines:["ERROR local"],matches:1,scanned_bytes:30};
+ if(path.includes("/logs/sender.log?"))return {lines:["PCM WRITE OK"],matches:1,scanned_bytes:40};
+ throw Error("Unexpected maintenance route "+path);
+}});
+await vm.runInContext("systemLoad()",ctx);ids.systemCheck.click();await flush();assert.equal(ids.systemUpdate.disabled,false);assert(ids.systemUpdateStatus.textContent.includes("Update available"));
+ids.systemLogQuery.value="ERROR";ids.systemLogView.click();await flush();assert(ids.systemLogText.textContent.includes("ERROR local"));
+vm.runInContext("audioRender("+JSON.stringify({...savedRun,files:["sender.log","evidence.zip"]})+")",ctx);
+ids.audioLogFile.value="sender.log";ids.audioLogQuery.value="PCM";ids.audioLogView.click();await flush();assert(ids.audioLogText.textContent.includes("PCM WRITE OK"));
+console.log("JS mock-DOM monitor, activation, diagnostics, audio tests and maintenance passed");})().catch(e=>{console.error(e);process.exit(1)});

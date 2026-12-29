@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.7.0"></script>
+<script defer src="/static/app.js?v=0.8.0"></script>
 </head>
 <body>
 <div class="shell">
@@ -22,6 +22,7 @@
     <button class="nav" data-tab="upnp">UPnP explorer</button>
     <button class="nav" data-tab="snapshots">State diff</button>
     <button class="nav" data-tab="observations">Observations</button>
+    <button class="nav" data-tab="system">System &amp; updates</button>
   </nav>
   <div class="sidefoot"><span class="dot"></span><span id="mode">Read-only</span><a href="/api/export" id="export">Export JSON</a></div>
 </aside>
@@ -109,10 +110,13 @@
     <div class="toolbar"><label>Saved diagnostic file<input id="diagFile" type="file" accept=".log,.gz,.tgz,.tar,.bin"></label><button id="diagImport">Analyze file</button><button id="diagRawDownload">Download original</button><button id="diagDecodeDownload">Download decoded sys.log</button></div>
     <p id="diagMask" class="subtle">Checking local decoder configuration…</p>
     <p id="diagLogNote" role="status" class="subtle">No log selected.</p>
+    <details><summary>View decoded receiver log</summary>
+      <div class="toolbar"><label>Search text<input id="diagLogQuery" maxlength="160" placeholder="wmrmplayer, cache empty…"></label><button id="diagLogView">Decode &amp; show last matching lines</button></div><p id="diagViewNote" class="subtle">Logs can contain private device information.</p><pre id="diagLogText">No log opened.</pre>
+    </details>
   </div>
   <div class="panel">
     <div class="section-title"><h2>WMRM receiver sessions</h2><button id="diagLogExport">Download diagnostic summary</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Session start</th><th>Packet rate</th><th>Renderer rate</th><th>DMix rate</th><th>ALSA underrun lines</th><th>Cache empty / resumed</th><th>Finding</th></tr></thead><tbody id="diagLogRows"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Session start</th><th>Packet rate</th><th>Renderer rate</th><th>DMix rate</th><th>ALSA underrun lines</th><th>Cache empty / resumed</th><th>Finding</th><th>Reported format rate</th></tr></thead><tbody id="diagLogRows"></tbody></table></div>
     <p id="diagLogLimit" class="subtle">Receiver-reported rates do not establish DAC sample rate or acoustic playback.</p>
   </div>
   <div class="panel">
@@ -170,6 +174,7 @@
     <div id="audioMetrics" class="table-wrap"></div>
     <div id="audioFiles" class="inline wrap-actions"></div>
     <details><summary>Analysis details</summary><pre id="audioResult">No run selected.</pre></details>
+    <details><summary>View test logs</summary><div class="toolbar"><label>Log<select id="audioLogFile"></select></label><label>Search text<input id="audioLogQuery" maxlength="160" placeholder="sample rate, underrun…"></label><label>Last matches<select id="audioLogLimit"><option>100</option><option selected>250</option><option>500</option><option>1000</option></select></label><button id="audioLogView">Show log</button></div><p id="audioLogViewNote" class="subtle">Select a completed run. Logs may contain private information.</p><pre id="audioLogText">No log opened.</pre></details>
     <p class="subtle">The evidence bundle stays on the NUC. Sender success, TCP timestamps and receiver log lines are not acoustic synchronization measurements.</p>
   </div>
 </section>
@@ -200,6 +205,10 @@
 </section>
 <section id="observations" class="page" hidden>
   <div class="panel"><div class="section-title"><h2>Latest observations by device and firmware</h2><div class="inline"><button id="refreshObservations">Refresh</button><button id="downloadObs">Download JSON</button></div></div><p>JSON and acknowledgements are evidence of a response, not proof of supported functionality.</p><div class="table-wrap"><table><thead><tr><th>Device</th><th>Firmware</th><th>Command</th><th>Outcome</th><th>Captured</th></tr></thead><tbody id="obsRows"></tbody></table></div><pre id="obsOutput">Select an observation to inspect it.</pre></div>
+</section>
+<section id="system" class="page" hidden>
+  <div class="panel"><div class="section-title"><h2>Application updates</h2><span id="systemVersion" class="subtle">Checking installed version…</span></div><p id="systemUpdateStatus" role="status">Check for an update from the official main branch.</p><div class="inline wrap-actions"><button id="systemCheck" class="primary">Check for updates</button><button id="systemUpdate" disabled>Update &amp; restart</button></div><p class="subtle">Updates require explicit confirmation and a clean, supervised, non-root checkout. Active tests, divergent commits and dependency changes block automatic installation.</p></div>
+  <div class="panel"><h2>Lab service log</h2><div class="toolbar"><label>Search text<input id="systemLogQuery" maxlength="160" placeholder="ERROR, update, startup…"></label><label>Last matches<select id="systemLogLimit"><option>100</option><option selected>250</option><option>500</option><option>1000</option></select></label><button id="systemLogView">Refresh log</button></div><p id="systemLogNote" class="subtle">Local rotating application log. Not the full system journal.</p><pre id="systemLogText">No log opened.</pre></div>
 </section>
 <footer>OpenWiiM Lab · Local research data stays on this server. Exports may contain private device information.</footer>
 </main></div>
