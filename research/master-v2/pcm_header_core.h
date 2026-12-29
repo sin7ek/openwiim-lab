@@ -8,6 +8,14 @@
  */
 #include <stddef.h>
 
+#ifndef MV2_PCM_RATE
+#define MV2_PCM_RATE 44100
+#endif
+#if MV2_PCM_RATE != 44100 && MV2_PCM_RATE != 48000
+#error "Unsupported PCM header input rate"
+#endif
+#define MV2_WIRE_RATE (MV2_PCM_RATE / 10)
+
 struct mv2_hdr {
     unsigned pos, size, pcm, meta;
 };
@@ -29,8 +37,8 @@ static int mv2_header_transform(struct mv2_hdr *s, const unsigned char *in,
         } else if (p == 6 || p == 7) {
             if (b != 0) return -1;
         } else if (p >= 8 && p <= 11) {
-            static const unsigned char original[] = {0x22, 0x44, 0xac, 0x00};
-            static const unsigned char proposed[] = {0x22, 0x3a, 0x11, 0x00};
+            static const unsigned char original[] = {0x22, MV2_PCM_RATE & 255, MV2_PCM_RATE >> 8, 0x00};
+            static const unsigned char proposed[] = {0x22, MV2_WIRE_RATE & 255, MV2_WIRE_RATE >> 8, 0x00};
             unsigned index = p - 8;
             if (s->size == 56) {
                 if (b != 0) return -1;

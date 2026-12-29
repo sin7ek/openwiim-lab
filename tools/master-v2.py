@@ -31,6 +31,8 @@ REPO = HERE.parent
 SOURCE = REPO / "research/native-pcm-milestone"
 V2_SOURCE = REPO / "research/master-v2"
 RATES = (44100, 48000)
+PCM_HEADER_RATES = (44100, 48000)
+PCM_HEADER_MAX_SECONDS = 120
 # Own synthetic identity, already embedded in cb6 node+36. No device ID substitution.
 MASTER_UUID = "A05300000000000000000001"
 QUEUE_CAPACITIES = (2048, 4096, 8192)
@@ -152,8 +154,8 @@ def generated_assembly(base, rate, bitrate, volume, pacing, codec="mp3", pcm_hea
     lw $gp,16($sp)
 """)
     if pcm_header == "divide10":
-        if codec != "pcm" or rate != 44100:
-            raise ValueError("Header experiment requires PCM input at 44100 Hz")
+        if codec != "pcm" or rate not in PCM_HEADER_RATES:
+            raise ValueError("Header experiment requires PCM input at 44100 or 48000 Hz")
         # Initiate the interposer before WMRM and report only after native deinit.
         asm = base.replace_once(asm, "    la $a0,callbacks", """    lw $25,%call16(mv2_header_init)($gp)
     jalr $25
@@ -364,7 +366,7 @@ def build(base, args, work, root, volume):
     exe = work / "probe"
     header_args = []
     if args.pcm_header == "divide10":
-        header_args = ["-Wl,-E", "-fno-builtin",
+        header_args = ["-Wl,-E", "-fno-builtin", f"-DMV2_PCM_RATE={args.sample_rate}",
                        f"-DLAB_RECEIVER_IP_LE={int.from_bytes(ipaddress.IPv4Address(args.receiver).packed,'little')}",
                        str(V2_SOURCE / "pcm_header_shim.c")]
     subprocess.run([tools["mipsel-linux-gnu-gcc"], "-mips32r2", "-mabi=32",
@@ -412,7 +414,8 @@ def run(args, work, result):
         player_command = "getPlayerStatus"
     volume = preflight(base, args.receiver, args.receiver_name, player_command)
     if volume > args.max_volume:
-        raise RuntimeError("Receiver volume exceeds the configured test limit; use the app to lower it")
+        result["preflight_failure"] = {"code":"volume_limit","volume":volume,"limit":args.max_volume}
+        raise RuntimeError(f"Receiver volume {volume}% exceeds test limit {args.max_volume}%; lower it manually before retrying. No join attempted.")
     tools, exe = build(base, args, work, root, volume)
     print(f"BUILD PASS; codec={args.codec}, firmware read-only, temporary " +
           ("MP3 overlay." if args.codec == "mp3" else "byte-identical PCM library copy."), flush=True)
@@ -576,7 +579,7 @@ def compare_reports(paths):
                      "pcm_header_result": data.get("pcm_header_result"),
                      "virtual_unserved_ms": unserved_ms,
                      "virtual_max_poll_ms": poll_ms,
-                     "receiver_audio_verified": False, "receiver_sync_verified": False})
+                     "receiver_audio_verified": False, "receiver_sync_verified": False, "join_attempted": False})
     return {"runs": rows, "note": "Sample residuals exclude final post-pacing measurement. Completion residual compares elapsed time with full accepted duration. Legacy final_input_residual_ms includes first-block offset; use completion_residual_ms. Sender metrics only, not wire PTS or receiver/acoustic sync."}
 
 
@@ -600,7 +603,7 @@ def main():
     test.add_argument("--codec", choices=("mp3","pcm"), default="mp3",
                       help="PCM uses the verified, unmodified native A31 library")
     test.add_argument("--pcm-header", choices=("native","divide10"), default="native",
-                      help="opt-in 44100 PCM header-only test: declare 4410 instead")
+                      help="opt-in PCM header-only test: declare 4410 or 4800 for actual 44100 or 48000")
     test.add_argument("--bitrate", type=int, choices=(128, 320),
                       help="MP3 bitrate only (default: 320 kbps)")
     test.add_argument("--join-mode", choices=("legacy", "modern"), default="legacy",
@@ -638,10 +641,10 @@ def main():
         return 0
     if args.join_mode == "modern" and args.api_scheme != "https":
         parser.error("--join-mode modern requires the local HTTPS API")
-    if args.pcm_header == "divide10" and (args.codec != "pcm" or args.sample_rate != 44100
-            or args.seconds > 30 or args.tone_dbfs != -26 or args.max_volume > 35
+    if args.pcm_header == "divide10" and (args.codec != "pcm" or args.sample_rate not in PCM_HEADER_RATES
+            or args.seconds > PCM_HEADER_MAX_SECONDS or args.tone_dbfs != -26 or args.max_volume > 35
             or args.renderer != "precise" or args.pacing != "absolute"):
-        parser.error("divide10 requires PCM 44100, precise/absolute, at most 30 s, -26 dBFS and max volume <=35")
+        parser.error("divide10 requires PCM 44100/48000, precise/absolute, at most 120 s, -26 dBFS and max volume <=35")
     if args.codec == "pcm" and args.bitrate is not None:
         parser.error("--bitrate is for MP3 only")
     if args.codec == "mp3" and args.bitrate is None:
@@ -657,7 +660,7 @@ def main():
     result = {"version": "2.0.0-experimental", "settings": {
         k: getattr(args,k) for k in ("sample_rate","bitrate","seconds","pair","renderer","pacing","tone_dbfs","sink","queue_probe","queue_frames","codec","api_scheme","join_mode","pcm_header")
         }, "expected_frames": args.sample_rate*args.seconds, "sender_pass": False,
-        "receiver_audio_verified": False, "receiver_sync_verified": False}
+        "receiver_audio_verified": False, "receiver_sync_verified": False, "join_attempted": False}
     if not args.run:
         # Offline source/fixture preparation without external traffic or firmware required.
         with tempfile.TemporaryDirectory(prefix="master-v2-prepare-") as directory:

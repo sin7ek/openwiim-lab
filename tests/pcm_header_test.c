@@ -15,9 +15,9 @@ int main(int argc,char **argv) {
     (void)argv;
     unsigned char pcm[4152],meta[56],got[4152],expected[4152];
     for (size_t i=0;i<sizeof(pcm);++i) pcm[i]=(unsigned char)(i*13);
-    const unsigned char hdr[]={0x98,0xba,0xdc,0xfe,0x38,0x10,0,0,0x22,0x44,0xac,0};
+    const unsigned char hdr[]={0x98,0xba,0xdc,0xfe,0x38,0x10,0,0,0x22,MV2_PCM_RATE&255,MV2_PCM_RATE>>8,0};
     memcpy(pcm,hdr,sizeof(hdr));
-    memcpy(expected,pcm,sizeof(pcm));expected[9]=0x3a;expected[10]=0x11;
+    memcpy(expected,pcm,sizeof(pcm));expected[9]=MV2_WIRE_RATE&255;expected[10]=MV2_WIRE_RATE>>8;
     memcpy(pcm+456,hdr,sizeof(hdr));  /* record-like bytes in audio must not change */
     memcpy(expected+456,hdr,sizeof(hdr));
     memset(meta,0,sizeof(meta));memcpy(meta,hdr,4);meta[4]=56;
@@ -33,7 +33,7 @@ int main(int argc,char **argv) {
     assert(!mv2_header_transform(&s,pcm,NULL,10));
     assert(!mv2_header_transform(&s,pcm+10,got+10,sizeof(pcm)-10));
     assert(s.pcm==2 && !memcmp(got,expected,sizeof(pcm)));
-    pcm[10]=0;tmp=s;assert(mv2_header_transform(&tmp,pcm,got,sizeof(pcm))<0);pcm[10]=0xac;
+    pcm[10]=0;tmp=s;assert(mv2_header_transform(&tmp,pcm,got,sizeof(pcm))<0);pcm[10]=MV2_PCM_RATE>>8;
     mv2_header_init();
     int server=socket(AF_INET,SOCK_STREAM,0),client=socket(AF_INET,SOCK_STREAM,0);
     assert(server>=0&&client>=0);

@@ -420,25 +420,30 @@ discovery/identity or group negotiation may be required. The report records
 join mode and bounded local response. This does not change codec or timing.
 
 
-## Experimental PCM header marker: 4410
+## Experimental PCM header markers: 4410 and 4800
 
 Opt-in only: `--codec pcm --pcm-header divide10 --sample-rate 44100
 --renderer precise --pacing absolute --queue-frames 8192 --queue-probe
---sink discard --seconds 30 --tone-dbfs -26 --max-volume 35`.
+--sink discard --seconds 120 --tone-dbfs -26 --max-volume 35`.
+Use `--sample-rate 48000` for the 4800 marker; select 12/30 seconds for an
+initial trial or up to 120 seconds for endurance testing.
 Use the already verified join API for the selected standalone receiver.
 Native mode is the default. The PCM library remains byte-identical.
 The temporary executable exports wrappers for write, send, sendto, writev and
 sendmsg, and matches only the nominated IPv4 TCP port-26001 connection. The
 parser validates 56-byte metadata or the observed 4152-byte PCM framing,
-replaces only the 44100 marker with 4410, and advances only on accepted bytes.
+replaces only the 44100 marker with 4410 or 48000 with 4800, selected at build
+time from the actual input rate, and advances only on accepted bytes.
 Unknown framing or unexpected peer aborts, and a final shim count is required.
 No payload, timing, configuration or firmware change; no proxy or root access.
-The explicit actual input rate remains 44100: use `tools/master-v2-wire.py
---actual-rate 44100 CAPTURE.pcap` for offline analysis (requires the usual Lab
+The explicit actual input rate remains 44100 or 48000: use `tools/master-v2-wire.py
+--actual-rate 44100 CAPTURE.pcap` (or `--actual-rate 48000` for marker 4800) for offline analysis (requires the usual Lab
 transport module available on PYTHONPATH). Confirm all captured marker values
 and record counts, not just a successful sender exit. Host loopback and
-owner-capture core tests passed; the MIPS/uClibc build and physical receiver
-response need hardware validation. If the experiment fails, check the exact
+owner-capture core tests passed. Owner MIPS builds and 4410 captures on Ultra
+(12 s) and Pro (30 s) report correct 44.1 kHz renderer and no XRUN/sync-lost
+lines. 4800 and 120-second hardware runs remain to be validated; no physical
+audio output or acoustic sync was measured. If the experiment fails, check the exact
 sender log, capture and manual group teardown before another run.
 
 ### MIPS cross compiler compatibility
