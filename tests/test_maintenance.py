@@ -56,6 +56,34 @@ class MaintenanceTests(unittest.TestCase):
             git(root,'remote','set-url','origin','https://example.invalid/another')
             with self.assertRaises(ValueError):u.check()
 
+    def test_master_fixed_branch_fast_forward(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            git(root,'init','-b','experiment/master-v2')
+            git(root,'config','user.email','test@example.invalid')
+            git(root,'config','user.name','Local test')
+            git(root,'remote','add','origin',m.ORIGIN)
+            (root/'master.py').write_text('one')
+            git(root,'add','master.py');git(root,'commit','-m','base')
+            base=git(root,'rev-parse','HEAD')
+            (root/'master.py').write_text('two')
+            git(root,'commit','-am','next');candidate=git(root,'rev-parse','HEAD')
+            git(root,'reset','--hard',base)
+            with patch('openwiim_lab.maintenance.os.geteuid',return_value=1000):
+                master=m.Updater(root,True,branch='experiment/master-v2')
+                lab=m.Updater(root,True)
+            self.assertEqual(master.preflight(),base)
+            with self.assertRaises(ValueError):lab.preflight()
+            with self.assertRaises(ValueError):m.Updater(root,True,branch='arbitrary')
+            with patch.object(master,'fetch',return_value=candidate):
+                self.assertEqual(master.check()['state'],'available')
+                with self.assertRaises(ValueError):master.apply('f'*40)
+                self.assertEqual(master.apply(candidate)['state'],'updated')
+                self.assertEqual(master.head(),candidate)
+            with patch.object(master,'git',side_effect=['',candidate]) as call:
+                self.assertEqual(master.fetch(),candidate)
+                self.assertIn('refs/heads/experiment/master-v2',call.call_args_list[0].args)
+
     def test_authenticated_log_endpoints_and_update_gating(self):
         with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'OPENWIIM_PASSWORD':'test-pw','OPENWIIM_SELF_UPDATE':'1'}),patch('openwiim_lab.maintenance.os.geteuid',return_value=1000):
             root=Path(d);(root/'service.log').write_text('hello\nERROR log\n')
@@ -73,6 +101,16 @@ class MaintenanceTests(unittest.TestCase):
                 self.assertEqual(client.post('/api/system/check',headers={**header,'Origin':'https://example.com'},json={}).status_code,403)
                 with patch.object(m.Updater,'check',return_value={'state':'available','candidate':'a'*40,'can_update':True}):
                     self.assertTrue(client.post('/api/system/check',headers=header,json={}).json()['can_update'])
+                self.assertEqual(client.post('/api/system/master/check',json={}).status_code,401)
+                self.assertEqual(client.post('/api/system/master/update',json={'revision':'a'*40,'confirm':False},headers=header).status_code,403)
+                self.assertEqual(client.get('/api/system/status',headers=header).json()['master']['target_branch'],'experiment/master-v2')
+                with patch.object(m.Updater,'apply',autospec=True,
+                                  side_effect=lambda u,r: {'state':'updated','head':r,'branch':u.branch}),patch.object(m,'request_restart') as restart:
+                    r=client.post('/api/system/master/update',json={'revision':'a'*40,'confirm':True},headers=header)
+                    self.assertEqual(r.json()['branch'],'experiment/master-v2')
+                    self.assertEqual(r.json()['state'],'updated')
+                    restart.assert_not_called()
+                    self.assertEqual(client.post('/api/system/master/update',json={'revision':'a'*40,'confirm':True},headers=header).status_code,200)
                 with patch.object(m.Updater,'apply',return_value={'state':'restart_pending','head':'a'*40,'instance':'test'}),patch.object(m,'request_restart'):
                     r=client.post('/api/system/update',json={'revision':'a'*40,'confirm':True},headers=header)
                     self.assertEqual(r.status_code,200)

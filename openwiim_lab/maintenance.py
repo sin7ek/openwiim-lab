@@ -11,6 +11,7 @@ import subprocess
 from collections import deque
 
 ORIGIN = 'https://github.com/sin7ek/openwiim-lab'
+BRANCHES = ('main', 'experiment/master-v2')
 SHA = re.compile(r'[0-9a-f]{40,64}\Z')
 LOG_BYTES = 16 * 1024 * 1024
 RUN_LOGS = ('sender.log', 'capture.log', 'receiver-decoded.log')
@@ -66,7 +67,10 @@ def uvicorn_log_config(path):
 
 
 class Updater:
-    def __init__(self, root, enabled=False):
+    def __init__(self, root, enabled=False, branch='main'):
+        if branch not in BRANCHES:
+            raise ValueError('Unsupported update branch.')
+        self.branch = branch
         self.root = Path(root).resolve()
         self.enabled = bool(enabled and os.geteuid() != 0)
         self.instance = secrets.token_hex(8)
@@ -96,15 +100,15 @@ class Updater:
             branch = self.git('branch', '--show-current')
         except ValueError:
             head = branch = None
-        return {'enabled': self.enabled, 'head': head, 'branch': branch, 'instance': self.instance}
+        return {'enabled': self.enabled, 'head': head, 'branch': branch, 'instance': self.instance, 'target_branch': self.branch}
 
     def preflight(self):
         if not self.enabled:
             raise ValueError('UI updates are disabled. Configure the non-root supervised service first.')
         if Path(self.git('rev-parse', '--show-toplevel')).resolve() != self.root:
-            raise ValueError('Run from the OpenWiiM Lab Git checkout.')
-        if self.git('branch', '--show-current') != 'main':
-            raise ValueError('UI updates are restricted to the main branch.')
+            raise ValueError('Configured directory is not the Git checkout root.')
+        if self.git('branch', '--show-current') != self.branch:
+            raise ValueError('UI updates are restricted to '+self.branch+'.')
         if self.git('remote', 'get-url', 'origin') not in (ORIGIN, ORIGIN+'.git'):
             raise ValueError('Origin must be the configured official project HTTPS repository.')
         if self.git('status', '--porcelain', '--untracked-files=no'):
@@ -116,8 +120,8 @@ class Updater:
         return self.head()
 
     def fetch(self):
-        # Only the single configured official main branch; no user-supplied URL/ref.
-        self.git('fetch', '--no-tags', '--no-recurse-submodules', ORIGIN, 'refs/heads/main', timeout=45)
+        # Only the fixed official branch for this checkout; no request-supplied URL/ref.
+        self.git('fetch', '--no-tags', '--no-recurse-submodules', ORIGIN, 'refs/heads/'+self.branch, timeout=45)
         value = self.git('rev-parse', 'FETCH_HEAD')
         if not SHA.fullmatch(value):
             raise ValueError('Invalid fetched revision.')
@@ -150,8 +154,9 @@ class Updater:
         self.git('merge', '--ff-only', '--no-edit', expected, timeout=30)
         if self.head() != expected:
             raise ValueError('Update revision could not be verified.')
-        logging.getLogger(__name__).info('Installed OpenWiiM Lab revision %s', expected[:12])
-        return {'state':'restart_pending', 'head':expected, 'instance':self.instance}
+        logging.getLogger(__name__).info('Installed %s revision %s', self.branch, expected[:12])
+        return {'state':'restart_pending' if self.branch == 'main' else 'updated',
+                'head':expected, 'instance':self.instance}
 
 
 def request_restart():

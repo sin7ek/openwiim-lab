@@ -10,7 +10,7 @@ function downloadButton(id,name,fn){$(id).onclick=()=>run("Preparing download…
 
 function status(message,error=false){$("status").textContent=message;$("status").classList.toggle("error",error)}
 async function api(path,body){let response=await fetch("/api/"+path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:pretty(data.detail));return data}
-async function run(label,fn){if(busy)return;busy=true;status(label);document.querySelectorAll("main button").forEach(b=>b.disabled=true);try{await fn();status("Ready")}catch(e){status(e.message,true)}finally{busy=false;document.querySelectorAll("main button").forEach(b=>b.disabled=false)}}
+async function run(label,fn){if(busy)return;busy=true;status(label);document.querySelectorAll("main button").forEach(b=>b.disabled=true);try{await fn();status("Ready")}catch(e){status(e.message,true)}finally{busy=false;document.querySelectorAll("main button").forEach(b=>b.disabled=false);syncUpdateButtons()}}
 function tab(name){if(name!=="groups")stopGroupMonitor();if(name!=="audioTests")stopAudioPoll();document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==name);document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));$("heading").textContent=tabs[name][0];$("subtitle").textContent=tabs[name][1];if(name==="observations")run("Loading observations…",loadObs);if(name==="diagnostics")run("Checking diagnostics…",diagInfo);if(name==="audioTests")run("Checking local audio tests…",()=>audioLoad());if(name==="system")run("Reading system status…",systemLoad)}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 function fill(select,items){const old=select.value;select.replaceChildren(...items.map(([value,label])=>{let o=el("option",label);o.value=value;return o}));if(items.some(i=>String(i[0])===old))select.value=old}
@@ -247,9 +247,9 @@ async function diagAnalyzeLog(){
  const r=await diagUpload("syslog/analyze",diagArchive);
  downloads.diagLog=r;
  $("diagLogRows").replaceChildren(...[...r.sessions].reverse().map(x=>{
-  const tr=el("tr");let finding=x.format_rates?.includes(x.packet_rate*10)?"10× reported format rate":x.renderer_10x?"10× renderer rate":x.renderer_rate_mismatch?"Rate mismatch":x.underruns?"Underrun lines":x.renderer_rates.length?"No underrun lines":"Renderer rate unobserved";
+  const tr=el("tr");let finding=x.format_rates?.includes(x.packet_rate*10)?"10× reported format rate":x.renderer_10x?"10× renderer rate":x.renderer_rate_mismatch?"Rate mismatch":(x.underruns||x.alsa_xrun_lines||x.sync_lost_lines)?"Receiver error lines":x.renderer_rates.length?"No underrun lines":"Renderer rate unobserved";
   if(!x.closed)finding+=" · incomplete session";
-  tr.append(...[x.start,x.packet_rate,x.renderer_rates.join(", ")||"—",x.dmix_rates.join(", ")||"—",x.underruns,x.cache_empty+" / "+x.cache_resumed,finding,x.format_rates?.join(", ")||"—"].map(v=>el("td",v)));return tr;
+  tr.append(...[x.start,x.packet_rate,x.renderer_rates.join(", ")||"—",x.dmix_rates.join(", ")||"—",x.underruns+" / "+(x.alsa_xrun_lines??"—"),x.cache_empty+" / "+x.cache_resumed,finding,x.format_rates?.join(", ")||"—"].map(v=>el("td",v)));return tr;
  }));
  $("diagLogNote").textContent=diagArchiveName+" · "+r.format+" · "+r.session_count+" sessions"+(r.session_count>r.sessions.length?" (last 100 in log order)":"")+" · log timestamp range "+(r.first_timestamp||"unknown")+" – "+(r.last_timestamp||"unknown");
  $("diagLogLimit").textContent=r.limitations;
@@ -363,8 +363,9 @@ function audioRender(r){
    ["Receiver archive",fresh?.status||"Not analyzed"],
    ["Latest receiver log timestamp",rx?.last_timestamp||"—"],
    ["Matched receiver session",matched?.status||"Not verified"],
-   ["Reported receiver format rate",rx?.sessions?.length===1&&session?(session.format_rates?.join(", ")||"—"):"—"],
+   ["Reported receiver format rate",matched?.format_rates?.join(", ")|| (rx?.sessions?.length===1&&session?(session.format_rates?.join(", ")||"—"):"—")],
    ["Receiver renderer rate",matched?.renderer_rates?.join(", ")||"—"],
+   ["Receiver ALSA XRUN / sync-lost lines",matched?.alsa_xrun_lines!=null?matched.alsa_xrun_lines+" / "+matched.sync_lost_lines:"—"],
    ["Receiver cache empty / resumed",matched?.cache_empty!=null?matched.cache_empty+" / "+matched.cache_resumed:"—"],
    ["Acoustic synchronization","Not measured"]
   ]){const tr=el("tr");tr.append(el("th",key),el("td",value));body.append(tr)}
@@ -417,13 +418,24 @@ $("export").onclick=e=>{if(!confirm("Export contains raw responses, device addre
 run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;heightControl=groupControl&&!!info.height_control;profileWrite=heightControl&&!!info.profile_write;$("heightCreatePanel").hidden=!profileWrite;$("heightWriteNotice").hidden=profileWrite;$("controlNotice").textContent=groupControl?(heightControl?"Group Control enabled. Experimental saved height pair (13) activation enabled; independent height audio not verified.":"Group Control enabled. Activate existing verified profiles. For role 13, set OPENWIIM_HEIGHT_CONTROL=1."):"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});
 
 // Local service maintenance. No background fetches or arbitrary commands.
-let systemRevision=null,systemSnapshot=null;
+let systemRevision=null,masterRevision=null,systemSnapshot=null;
+function syncUpdateButtons(){
+ const s=systemSnapshot,m=s?.master;
+ $("systemCheck").disabled=!s?.enabled||s.busy||busy;
+ $("systemUpdate").disabled=!systemRevision||!s?.enabled||s.busy||busy;
+ $("masterCheck").disabled=!m?.enabled||!m?.available||s.busy||busy;
+ $("masterUpdate").disabled=!masterRevision||!m?.enabled||!m?.available||s.busy||busy;
+}
 async function systemLoad(){
  systemSnapshot=await api("system/status");const s=systemSnapshot;
  $("systemVersion").textContent="v"+s.version+(s.head?" · "+s.head.slice(0,12):"")+(s.branch?" · "+s.branch:"");
- systemRevision=null;$("systemUpdate").disabled=true;$("systemCheck").disabled=!s.enabled||s.busy;
+ systemRevision=null;masterRevision=null;
  $("systemUpdateStatus").textContent=s.enabled?"Ready to check the main branch.":"UI updates disabled. Set OPENWIIM_SELF_UPDATE=1 on the authenticated non-root systemd service (Restart=always).";
+ const m=s.master;
+ $("masterVersion").textContent=m?.head?m.head.slice(0,12)+(m.branch?" · "+m.branch:""):"Checkout unavailable";
+ $("masterUpdateStatus").textContent=!m?.available?"Master V2 checkout not found.":!m.enabled?"UI updates disabled.":s.busy?"Wait for active operation to finish.":"Ready to check experiment/master-v2.";
  $("systemLogView").disabled=!s.service_log_available;
+ syncUpdateButtons();
 }
 function showLog(prefix,data){
  $(prefix+"Text").textContent=data.lines.join("\n")||"No matching lines.";
@@ -454,11 +466,33 @@ $("systemUpdate").onclick=()=>run("Installing confirmed update…",async()=>{
  let r;
  try{r=await api("system/update",{revision,confirm:true});}
  catch(e){$("systemUpdateStatus").textContent=e.message;$("systemCheck").disabled=false;throw e;}
- systemRevision=null;$("systemUpdateStatus").textContent="Update installed; waiting for the supervised service to restart…";
+ systemRevision=null;systemSnapshot.busy=true;$("systemUpdateStatus").textContent="Update installed; waiting for the supervised service to restart…";
  for(let i=0;i<30;i++){
   await new Promise(resolve=>setTimeout(resolve,2000));
   try{const current=await api("system/status");if(current.instance!==r.instance&&current.head===revision){$("systemUpdateStatus").textContent="Restart verified. Reloading…";window.location.reload();return;}}catch(e){/* expected during restart */}
  }
  $("systemUpdateStatus").textContent="Restart not verified. Check systemctl status openwiim-lab and the service journal.";
  $("systemCheck").disabled=false;
+});
+
+
+$("masterCheck").onclick=()=>run("Checking Master V2 branch…",async()=>{
+ masterRevision=null;
+ try{
+  const r=await api("system/master/check",{});masterRevision=r.can_update?r.candidate:null;
+  $("masterUpdateStatus").textContent=r.state==="current"?"Already up to date.":r.state==="manual_dependencies"?"Dependency changes require a manual update.":"Update available: "+r.head.slice(0,12)+" → "+r.candidate.slice(0,12)+" ("+r.changed_files+" changed files).";
+ }catch(e){$("masterUpdateStatus").textContent=e.message;throw e;}
+});
+$("masterUpdate").onclick=()=>run("Installing Master V2 update…",async()=>{
+ if(!masterRevision)throw Error("Check Master V2 first.");
+ const revision=masterRevision;
+ if(!confirm("Install Master V2 revision "+revision.slice(0,12)+" from experiment/master-v2? No service restart."))return;
+ masterRevision=null;
+ try{
+  const r=await api("system/master/update",{revision,confirm:true});
+  if(r.state!=="updated"||r.head!==revision)throw Error("Master V2 revision not verified.");
+  await systemLoad();
+  if(systemSnapshot.master?.head!==revision)throw Error("Master V2 checkout verification failed.");
+  $("masterUpdateStatus").textContent="Updated and verified. Next audio test uses "+revision.slice(0,12)+".";
+ }catch(e){$("masterUpdateStatus").textContent=e.message;throw e;}
 });

@@ -21,7 +21,7 @@ STAMP = r"\[(\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\]"
 FIRST = re.compile(STAMP + r".*\[wmrmplayer\].*First Packet\d* recved, samplerate=(\d+), channel=(\d+)")
 INIT = re.compile(r"alsa audio init channel=\d+, samplerate=(\d+)")
 FORMAT = re.compile(r"Audio Format changed, bytes-persample (\d+), sample rate (\d+)")
-DMIX = re.compile(r"updateDmixConf_feedback_ex: sample rate=(\d+)")
+DMIX = re.compile(r"updateDmixConf_feedback_ex(?:2)?: sample rate=(\d+)")
 END = "alsa audio deinit ++++"
 
 async def fetch_archive(ip, scheme):
@@ -145,13 +145,14 @@ def derive_mask(raw, decoded):
 
 def analyze(log, kind):
     current = None
+    pending_deinit = None
     sessions = []
     total = 0
     first_timestamp = last_timestamp = None
     wmrm_lines = 0
     day_last = {}
     def close(end):
-        nonlocal current, total
+        nonlocal current, total, pending_deinit
         if current is None:
             return
         current["end"] = end
@@ -164,6 +165,7 @@ def analyze(log, kind):
             sessions.pop(0)
         total += 1
         current = None
+        pending_deinit = None
     for line in io.BytesIO(log):
         line = line.decode("utf-8", errors="replace")
         timestamp = re.search(STAMP,line)
@@ -177,11 +179,11 @@ def analyze(log, kind):
         wmrm_lines += "[wmrmplayer]" in line
         match = FIRST.search(line)
         if match:
-            close(None)
+            close(pending_deinit)
             current = dict(start=match[1], packet_rate=int(match[2]),
                            channels=int(match[3]), renderer_rates=[], dmix_rates=[],
                            format_rates=[], bytes_per_sample=[], underruns=0,
-                           cache_empty=0, cache_resumed=0)
+                           cache_empty=0, cache_resumed=0, alsa_xrun_lines=0, sync_lost_lines=0)
         if current is None:
             continue
         def add(key, value):
@@ -189,22 +191,32 @@ def analyze(log, kind):
                 current[key].append(value)
         if "[wmrmplayer]" in line:
             if m := INIT.search(line):
+                pending_deinit = None
                 add("renderer_rates", int(m[1]))
             if m := FORMAT.search(line):
+                pending_deinit = None
                 add("bytes_per_sample", int(m[1]))
                 add("format_rates", int(m[2]))
             if m := DMIX.search(line):
+                pending_deinit = None
                 add("dmix_rates", int(m[1]))
+        if "[wmrmplayer]" in line:
+            current["alsa_xrun_lines"] += "SND_PCM_STATE_XRUN" in line
+            current["sync_lost_lines"] += "WMRMSyncLost" in line
         current["underruns"] += "underrun occurred" in line
         current["cache_empty"] += "Cache empty," in line
         current["cache_resumed"] += "Cache resumed from empty" in line
-        if END in line and "[wmrmplayer]" in line:
-            stamp = re.search(STAMP,line)
-            close(stamp[1] if stamp else None)
-    close(None)
+        if "[wmrmplayer]" in line:
+            if "WMRMRender::Stop enter" in line:
+                close(timestamp[1] if timestamp else None)
+            elif END in line:
+                # ALSA deinit can be part of an in-session format change.
+                # Keep the session open until restart or an explicit stop.
+                pending_deinit = timestamp[1] if timestamp else None
+    close(pending_deinit)
     return dict(format=kind, log_bytes=len(log), session_count=total,
                 sessions=sessions, first_timestamp=first_timestamp, last_timestamp=last_timestamp, wmrm_lines=wmrm_lines, day_last_timestamps=list(day_last.values()),
-                limitations="Log-reported renderer rates and underrun lines only. Not physical DAC rate, acoustic synchronization or proof of gap-free playback. An unfinished or rotated log can omit events; the final cache-empty event may be normal at stop. No private log lines exported.")
+                limitations="Log-reported rates, underrun, XRUN and sync-lost lines only; counts are log lines, not unique audible events. Not physical DAC rate, acoustic synchronization or proof of gap-free playback. An unfinished or rotated log can omit events; the final cache-empty event may be normal at stop. No private log lines exported.")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

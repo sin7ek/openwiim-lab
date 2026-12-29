@@ -91,6 +91,8 @@ def create_app(db_path=None):
 
     updater = maintenance.Updater(Path(__file__).resolve().parents[1],
                                  enabled=bool(password) and os.environ.get("OPENWIIM_SELF_UPDATE") == "1")
+    master_updater = maintenance.Updater(audio_runner.master_dir, enabled=updater.enabled,
+                                         branch='experiment/master-v2')
     update_busy = False
     restart_pending = False
 
@@ -487,39 +489,48 @@ def create_app(db_path=None):
 
     @app.get("/api/system/status")
     async def system_status():
-        info = await asyncio.to_thread(updater.status)
-        return {**info, "version": __version__, "busy": update_busy or restart_pending,
+        info, master_info = await asyncio.gather(asyncio.to_thread(updater.status),
+                                                asyncio.to_thread(master_updater.status))
+        active = bool(audio_runner.task and not audio_runner.task.done())
+        return {**info, "version": __version__, "busy": update_busy or restart_pending or active,
+                "master": {**master_info, "available": audio_runner.script.is_file(),
+                           "modern_join_available": audio_runner.modern_join_available()},
                 "service_log_available": (store.path.parent / "service.log").is_file()}
 
     @app.post("/api/system/check")
-    async def system_check():
+    @app.post("/api/system/master/check")
+    async def system_check(request: Request):
+        selected = master_updater if request.url.path == "/api/system/master/check" else updater
         nonlocal update_busy
-        if not updater.enabled:
+        if not selected.enabled:
             raise HTTPException(403,"Self-update is not enabled for this supervised service.")
         if update_busy or restart_pending or lock.locked() or (audio_runner.task and not audio_runner.task.done()):
             raise HTTPException(409,"Wait for the current operation to finish.")
         update_busy = True
         try:
             async with lock:
-                return await asyncio.to_thread(updater.check)
+                return await asyncio.to_thread(selected.check)
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
         finally:
             update_busy = False
 
     @app.post("/api/system/update")
-    async def system_update(req: ApplyUpdate):
+    @app.post("/api/system/master/update")
+    async def system_update(req: ApplyUpdate, request: Request):
+        selected = master_updater if request.url.path == "/api/system/master/update" else updater
         nonlocal update_busy, restart_pending
-        if not updater.enabled or not req.confirm:
+        if not selected.enabled or not req.confirm:
             raise HTTPException(403,"Enable self-update and explicitly confirm the revision.")
         if update_busy or restart_pending or lock.locked() or (audio_runner.task and not audio_runner.task.done()):
             raise HTTPException(409,"Wait for the current operation to finish.")
         update_busy = True
         try:
             async with lock:
-                result = await asyncio.to_thread(updater.apply,req.revision)
-                restart_pending = True
-                asyncio.get_running_loop().call_later(1.0,maintenance.request_restart)
+                result = await asyncio.to_thread(selected.apply,req.revision)
+                if selected is updater:
+                    restart_pending = True
+                    asyncio.get_running_loop().call_later(1.0,maintenance.request_restart)
                 return result
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc

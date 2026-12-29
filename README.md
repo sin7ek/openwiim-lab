@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.1** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.2** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -497,6 +497,15 @@ change. In those cases use the terminal to resolve the issue. No automated
 pip install, forced checkout or rollback. If the restart does not succeed,
 inspect `systemctl status openwiim-lab` and `journalctl -u openwiim-lab`.
 
+**Master V2 updates (0.8.2):** The same opt-in enables a separate check and
+confirmed fast-forward of the configured Master V2 checkout
+(`OPENWIIM_MASTER_V2_DIR`, default `~/openwiim-master-v2`) on the fixed
+`experiment/master-v2` branch. The current commit is displayed independently.
+An eligible update does not restart the Lab; the next audio test launches the
+new script. Stop any manually launched Master V2 runs before updating; only
+Lab-managed operations are interlocked. No firmware files are flashed, and
+dependency changes or diverging branches must be handled manually.
+
 **Log viewer:** The Audio tests page can show filtered last matching lines from
 completed-run `sender.log`, `capture.log`, and `receiver-decoded.log` directly.
 Diagnostics supports opening a fetched/imported archive's decoded contents in
@@ -533,4 +542,8 @@ standalone, stopped, and at a comfortable low level. Capture and diag logs
 remain enabled. This is a separate control-plane experiment: no PCM header,
 clock, security, or codec modifications. No automatic retry or fallback.
 An acknowledgement and callback/capture remain necessary before success can be
-claimed. Compatibility with the synthetic master is not established yet.
+claimed. An owner-provided Ultra run subsequently confirmed modern join OK,
+slave-added callback and continuous captured PCM records. Its receiver log
+reported a 441000 Hz format rate, 192000 Hz renderer and repeated XRUNs.
+The 0.8.2 analyzer recognizes ALSA reinitialization, so this is not mistaken
+for a clean playback session. Physical output and acoustic sync remain unverified.

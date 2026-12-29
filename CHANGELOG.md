@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 — 2026-12-29
+
+- Add separate confirmed Master V2 updates from the fixed experiment/master-v2 branch using the configured checkout; no Lab restart. Same authenticated non-root and clean fast-forward safeguards.
+- Correct receiver session analysis for an ALSA reinitialization after the first packet; recognize ex2 DMix lines and count XRUN and sync-lost diagnostics separately.
+- Owner Ultra capture validates Modern join and PCM transport, not gap-free audio: log reports 441000 Hz format, 192000 Hz renderer and repeated XRUNs.
+
 ## 0.8.1 — 2026-12-29
 
 - Add explicit Modern group join mode to Audio tests, delegating to the updated Master V2 checkout. Legacy remains default; no retry or fallback.

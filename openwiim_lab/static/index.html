@@ -116,7 +116,7 @@
   </div>
   <div class="panel">
     <div class="section-title"><h2>WMRM receiver sessions</h2><button id="diagLogExport">Download diagnostic summary</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Session start</th><th>Packet rate</th><th>Renderer rate</th><th>DMix rate</th><th>ALSA underrun lines</th><th>Cache empty / resumed</th><th>Finding</th><th>Reported format rate</th></tr></thead><tbody id="diagLogRows"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Session start</th><th>Packet rate</th><th>Renderer rate</th><th>DMix rate</th><th>Underrun / XRUN lines</th><th>Cache empty / resumed</th><th>Finding</th><th>Reported format rate</th></tr></thead><tbody id="diagLogRows"></tbody></table></div>
     <p id="diagLogLimit" class="subtle">Receiver-reported rates do not establish DAC sample rate or acoustic playback.</p>
   </div>
   <div class="panel">
@@ -210,6 +210,7 @@
 </section>
 <section id="system" class="page" hidden>
   <div class="panel"><div class="section-title"><h2>Application updates</h2><span id="systemVersion" class="subtle">Checking installed version…</span></div><p id="systemUpdateStatus" role="status">Check for an update from the official main branch.</p><div class="inline wrap-actions"><button id="systemCheck" class="primary">Check for updates</button><button id="systemUpdate" disabled>Update &amp; restart</button></div><p class="subtle">Updates require explicit confirmation and a clean, supervised, non-root checkout. Active tests, divergent commits and dependency changes block automatic installation.</p></div>
+  <div class="panel"><div class="section-title"><h2>Master V2 updates</h2><span id="masterVersion" class="subtle">Checking installed revision…</span></div><p id="masterUpdateStatus" role="status">Check the experimental master branch.</p><div class="inline wrap-actions"><button id="masterCheck" class="primary" disabled>Check Master V2</button><button id="masterUpdate" disabled>Update Master V2</button></div><p class="subtle">Updates the configured local Master V2 checkout (experiment/master-v2). The next audio test uses the new code; no Lab restart or device firmware update.</p></div>
   <div class="panel"><h2>Lab service log</h2><div class="toolbar"><label>Search text<input id="systemLogQuery" maxlength="160" placeholder="ERROR, update, startup…"></label><label>Last matches<select id="systemLogLimit"><option>100</option><option selected>250</option><option>500</option><option>1000</option></select></label><button id="systemLogView">Refresh log</button></div><p id="systemLogNote" class="subtle">Local rotating application log. Not the full system journal.</p><pre id="systemLogText">No log opened.</pre></div>
 </section>
 <footer>OpenWiiM Lab · Local research data stays on this server. Exports may contain private device information.</footer>

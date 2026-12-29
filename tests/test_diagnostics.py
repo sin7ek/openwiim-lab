@@ -63,6 +63,27 @@ class SyslogTests(unittest.TestCase):
             self.assertFalse(b["renderer_rate_mismatch"])
             self.assertNotIn("private-token", json.dumps(r))
 
+    def test_ultra_reconfiguration_does_not_close_session(self):
+        # Synthetic log using observed marker shapes, not a private device log.
+        log = b"""[12-29 01:02:03.001][wmrmplayer] First Packet0 recved, samplerate=44100, channel=2
+[12-29 01:02:03.001][I][wmrmplayer] alsa audio deinit ++++.
+[12-29 01:02:03.100][I][wmrmplayer] updateDmixConf_feedback_ex2: sample rate=192000
+[12-29 01:02:03.101][I][wmrmplayer] alsa audio init channel=2, samplerate=192000 ok
+[12-29 01:02:03.102][wmrmplayer] Audio Format changed, bytes-persample 4, sample rate 441000
+[12-29 01:02:04.000][I][wmrmplayer] ALSA state = SND_PCM_STATE_XRUN
+[12-29 01:02:04.100][wmrmplayer] WMRMSyncLost offset=-10000
+[12-29 01:02:05.000][wmrmplayer] WMRMRender::Stop enter++
+[12-29 01:02:06.000][I][wmrmplayer] ALSA state = SND_PCM_STATE_XRUN
+"""
+        session, = syslog.analyze(log, 'plain')['sessions']
+        self.assertEqual(session['format_rates'],[441000])
+        self.assertEqual(session['renderer_rates'],[192000])
+        self.assertEqual(session['dmix_rates'],[192000])
+        self.assertEqual(session['alsa_xrun_lines'],1)
+        self.assertEqual(session['sync_lost_lines'],1)
+        self.assertTrue(session['closed'])
+        self.assertEqual(session['end'],'12-29 01:02:05.000')
+
     def test_local_reference(self):
         mask = random.Random(19).randbytes(syslog.MASK_LENGTH)
         data = archive()

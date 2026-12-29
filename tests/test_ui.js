@@ -80,14 +80,21 @@ assert(confirmation.includes("diagnostic tone"));assert(ids.audioRunStatus.textC
 ids.audioBundle.click();await flush();assert(downloads.at(-1).endsWith(".zip"));
 ids.audioRenderer.value="legacy";ids.audioRenderer.onchange();assert.equal(ids.audioQueue.value,"2048");assert.equal(ids.audioProbe.checked,false);
 // New maintenance and local text inspection controls.
+let masterHead="d".repeat(40),masterRequest=null;
 ctx.fetch=async(path,opts)=>({ok:true,json:async()=>{
- if(path.endsWith("/system/status"))return {enabled:true,head:"b".repeat(40),branch:"main",version:"0.8.0",instance:"old",service_log_available:true};
+ if(path.endsWith("/system/status"))return {enabled:true,head:"b".repeat(40),branch:"main",version:"0.8.2",instance:"old",service_log_available:true,master:{enabled:true,available:true,head:masterHead,branch:"experiment/master-v2"}};
  if(path.endsWith("/system/check"))return {state:"available",can_update:true,head:"b".repeat(40),candidate:"c".repeat(40),changed_files:4};
+ if(path.endsWith("/system/master/check"))return {state:"available",can_update:true,head:masterHead,candidate:"e".repeat(40),changed_files:2};
+ if(path.endsWith("/system/master/update")){masterRequest=JSON.parse(opts.body);masterHead=masterRequest.revision;return {state:"updated",head:masterHead};}
  if(path.includes("/system/log?"))return {lines:["ERROR local"],matches:1,scanned_bytes:30};
  if(path.includes("/logs/sender.log?"))return {lines:["PCM WRITE OK"],matches:1,scanned_bytes:40};
  throw Error("Unexpected maintenance route "+path);
 }});
 await vm.runInContext("systemLoad()",ctx);ids.systemCheck.click();await flush();assert.equal(ids.systemUpdate.disabled,false);assert(ids.systemUpdateStatus.textContent.includes("Update available"));
+assert(ids.masterUpdate.disabled);
+ids.masterCheck.click();await flush();assert(!ids.masterUpdate.disabled);
+ids.masterUpdate.click();await flush();assert.equal(masterRequest.revision,"e".repeat(40));assert(masterRequest.confirm);
+assert(ids.masterUpdateStatus.textContent.includes("Updated and verified"));assert(ids.masterUpdate.disabled);
 ids.systemLogQuery.value="ERROR";ids.systemLogView.click();await flush();assert(ids.systemLogText.textContent.includes("ERROR local"));
 vm.runInContext("audioRender("+JSON.stringify({...savedRun,files:["sender.log","evidence.zip"]})+")",ctx);
 ids.audioLogFile.value="sender.log";ids.audioLogQuery.value="PCM";ids.audioLogView.click();await flush();assert(ids.audioLogText.textContent.includes("PCM WRITE OK"));

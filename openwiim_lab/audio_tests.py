@@ -205,7 +205,9 @@ def correlate(wire,receiver,fresh):
     return {"status":"matched log session", "log_minus_first_packet_ms":round(delta*1000,3),
             "packet_rate":r["packet_rate"],"renderer_rates":r["renderer_rates"],
             "renderer_rate_mismatch":r["renderer_rate_mismatch"],
-            "underruns":r["underruns"],"cache_empty":r["cache_empty"],
+            "underruns":r["underruns"],"alsa_xrun_lines":r.get("alsa_xrun_lines"),
+            "sync_lost_lines":r.get("sync_lost_lines"),"format_rates":r.get("format_rates",[]),
+            "cache_empty":r["cache_empty"],
             "cache_resumed":r["cache_resumed"],"session_closed":r["closed"],
             "note":"Timestamp and rate association only; not a physical audio or sync verification."}
 
