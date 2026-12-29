@@ -17,6 +17,14 @@ spec.loader.exec_module(v2)
 
 
 class MasterV2Tests(unittest.TestCase):
+    def test_modern_join_uses_own_uuid_only(self):
+        self.assertEqual(v2.join_command("192.168.1.140", "modern"),
+                         "multiroom:JoinGroup:IP=192.168.1.140:uuid="+v2.MASTER_UUID)
+        self.assertEqual(v2.join_command("192.168.1.140", "legacy"),
+                         "ConnectMasterAp:JoinGroupMaster:eth192.168.1.140:wifi0.0.0.0")
+        with self.assertRaises(ValueError):v2.join_command("8.8.8.8","modern")
+        with self.assertRaises(ValueError):v2.join_command("192.168.1.140","other")
+
     def test_join_response_diagnostics_preserve_strict_ack(self):
         for response, accepted in (("OK", True), (" ok\n", True), ("unknown command", False),
                                    ('{"status":"OK"}', False), ("", False), ("x"*513, False)):
