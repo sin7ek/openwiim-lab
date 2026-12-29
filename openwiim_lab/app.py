@@ -7,13 +7,14 @@ import re
 import secrets
 import httpx
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, network
+from . import __version__, network, controls
 from .catalog import COMMANDS, entries
 from .store import Store, state_diff, now
 from .groups import ACTIVE_COMMAND, SAVED_COMMAND, STATUS_COMMAND, normalize, as_dict, integer
@@ -27,6 +28,23 @@ STATIC = Path(__file__).parent / "static"
 
 class Target(BaseModel):
     ip: str
+
+
+class PlayerTarget(Target):
+    leader_ip: str | None = None
+
+
+class PlayerControl(PlayerTarget):
+    volume: int | None = Field(default=None, ge=0, le=100, strict=True)
+    mute: bool | None = Field(default=None, strict=True)
+    confirm: bool = False
+
+
+class GroupEdit(Target):
+    action: Literal["join", "kick", "ungroup"]
+    member_ip: str | None = None
+    join_mode: Literal["legacy", "modern"] = "modern"
+    confirm: bool = False
 
 
 class SyslogTarget(Target):
@@ -84,6 +102,7 @@ def create_app(db_path=None):
     password = os.environ.get("OPENWIIM_PASSWORD", "")
     experimental = os.environ.get("OPENWIIM_EXPERIMENTAL") == "1"
     group_control = os.environ.get("OPENWIIM_GROUP_CONTROL") == "1"
+    player_control = group_control or os.environ.get("OPENWIIM_PLAYER_CONTROL") == "1"
     height_control = group_control and os.environ.get("OPENWIIM_HEIGHT_CONTROL") == "1"
     profile_write = height_control and os.environ.get("OPENWIIM_PROFILE_WRITE") == "1"
     audio_runner = audio_tests.Runner(store.path.parent / "audio-tests", mask_path,
@@ -168,7 +187,7 @@ def create_app(db_path=None):
 
     @app.get("/api/info")
     def info():
-        return {"version": __version__, "experimental": experimental, "group_control": group_control, "height_control": height_control, "profile_write": profile_write, "catalog": entries()}
+        return {"version": __version__, "experimental": experimental, "group_control": group_control, "player_control": player_control, "height_control": height_control, "profile_write": profile_write, "catalog": entries()}
 
     @app.get("/api/devices")
     def devices():
@@ -203,6 +222,7 @@ def create_app(db_path=None):
         active = await network.command(d["ip"], d["scheme"], ACTIVE_COMMAND)
         saved = await network.command(d["ip"], d["scheme"], SAVED_COMMAND) if include_saved else None
         result = normalize(d, status, active, saved)
+        result["control_mode"] = controls.topology_mode(result)
         result["captured"] = now()
         return result
 
@@ -253,6 +273,126 @@ def create_app(db_path=None):
         if not fresh or not uuid_key(registered.get("uuid")) or uuid_key(fresh.get("uuid")) != uuid_key(registered.get("uuid")):
             raise HTTPException(409, "Device identity changed or unavailable; register it again.")
         return fresh
+
+    def ensure_idle():
+        if audio_runner.task and not audio_runner.task.done():
+            raise HTTPException(409, "An audio test is active. Wait or stop it first.")
+
+    async def player_sample(d):
+        preferred = ("getPlayerStatusEx", "getPlayerStatus") if d["scheme"] == "https" else ("getPlayerStatus", "getPlayerStatusEx")
+        for cmd in preferred:
+            state = controls.player_state(await network.command(d["ip"], d["scheme"], cmd))
+            if state["volume"] is not None:
+                return state
+        raise HTTPException(502, "No readable device volume.")
+
+    async def member_state(host, d):
+        sample = await group_sample(host, False)
+        if controls.topology_mode(sample) not in ("multiroom", "home_theater"):
+            raise HTTPException(409, "No verified group on this leader.")
+        for member in sample["topology"]["members"]:
+            if controls.member_matches(member, d):
+                vol, mute = member["volume"], member["mute"]
+                if vol is not None and 0 <= vol <= 100:
+                    return {"volume": vol, "mute": mute if mute in (0, 1) else None}
+        raise HTTPException(409, "No verified readable member on this leader. Refresh topology.")
+
+    @app.post("/api/player/state")
+    async def player_state(req: PlayerTarget):
+        async with lock:
+            ensure_idle()
+            d = await research_identity(req.ip)
+            return await member_state(await research_identity(req.leader_ip), d) if req.leader_ip else await player_sample(d)
+
+    @app.post("/api/player/control")
+    async def player_write(req: PlayerControl):
+        if not player_control or not req.confirm:
+            raise HTTPException(403, "Enable player control and explicitly request a change.")
+        if (req.volume is None) == (req.mute is None):
+            raise HTTPException(400, "Select exactly one volume or mute change.")
+        async with lock:
+            ensure_idle()
+            d = await research_identity(req.ip)
+            key, value = ("volume", req.volume) if req.volume is not None else ("mute", int(req.mute))
+            host = d
+            if req.leader_ip:
+                host = await research_identity(req.leader_ip)
+                before = await member_state(host, d)
+                command = f'multiroom:{"SlaveVolume" if key == "volume" else "SlaveMute"}:{d["ip"]}:{value}'
+            else:
+                before = await player_sample(d)
+                command = f'setPlayerCmd:{"vol" if key == "volume" else "mute"}:{value}'
+            if before[key] == value:
+                return {"verified": True, "state": before, "write": None}
+            write = await network.command(host["ip"], host["scheme"], command)
+            after = before
+            for attempt in range(4):
+                if attempt:
+                    await asyncio.sleep(.5)
+                try:
+                    after = await member_state(host, d) if req.leader_ip else await player_sample(d)
+                except HTTPException:
+                    after = {"volume": None, "mute": None}
+                if after[key] == value:
+                    break
+            return {"verified": after[key] == value, "state": after, "write": write}
+
+    @app.post("/api/groups/edit")
+    async def groups_edit(req: GroupEdit):
+        if not group_control or not req.confirm:
+            raise HTTPException(403, "Enable group control and explicitly confirm grouping.")
+        async with lock:
+            ensure_idle()
+            leader = await research_identity(req.ip)
+            before = await group_sample(leader, False)
+            mode = controls.topology_mode(before)
+            if mode not in ("ungrouped", "multiroom"):
+                raise HTTPException(409, "Ordinary grouping needs a confirmed standalone or multiroom leader. Theatre profiles are managed separately.")
+            members = before["topology"]["members"]
+            member = None
+            if req.action != "ungroup":
+                if not req.member_ip or req.member_ip == leader["ip"]:
+                    raise HTTPException(400, "Select a different registered player.")
+                member = await research_identity(req.member_ip)
+            if req.action == "join":
+                if any(controls.member_matches(m, member) for m in members):
+                    return {"verified": True, "after": await group_sample(leader), "write": None}
+                if any(m["ip"] == member["ip"] for m in members):
+                    raise HTTPException(409, "Existing member identity is inconsistent.")
+                if controls.topology_mode(await group_sample(member, False)) != "ungrouped":
+                    raise HTTPException(409, "Join candidate must be confirmed standalone. Ungroup it manually first.")
+                if req.join_mode == "modern" and member["scheme"] != "https":
+                    raise HTTPException(409, "Modern join requires HTTPS. Select Legacy for this device.")
+                try:
+                    command = controls.join_command(leader, req.join_mode)
+                except ValueError as exc:
+                    raise HTTPException(409, str(exc)) from exc
+                host = member
+            elif req.action == "kick":
+                if mode != "multiroom" or not any(controls.member_matches(m, member) for m in members):
+                    raise HTTPException(409, "Selected device is not a verified current member.")
+                host, command = leader, f'multiroom:SlaveKickout:{member["ip"]}'
+            else:
+                if mode != "multiroom":
+                    raise HTTPException(409, "No ordinary group to ungroup.")
+                host, command = leader, "multiroom:Ungroup"
+            write = await network.command(host["ip"], host["scheme"], command)
+            ok = False
+            for attempt in range(5):
+                if attempt:
+                    await asyncio.sleep(1)
+                after = await group_sample(leader)
+                t = after["topology"]
+                actual = controls.topology_mode(after)
+                if req.action == "join":
+                    ok = actual == "multiroom" and any(controls.member_matches(m, member) for m in t["members"])
+                elif req.action == "kick":
+                    ok = actual in ("multiroom", "ungrouped") and not any(m["ip"] == member["ip"] or uuid_key(m["uuid"]) == uuid_key(member["uuid"]) for m in t["members"])
+                else:
+                    ok = actual == "ungrouped"
+                if ok:
+                    break
+            return {"verified": ok, "after": after, "write": write}
 
     @app.post("/api/research/capabilities")
     async def research_capabilities(req: Target):

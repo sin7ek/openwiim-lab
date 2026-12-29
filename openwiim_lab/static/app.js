@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const tabs={devices:["Devices","Discover WiiM and Linkplay players on your local network."],groups:["Group explorer","Inspect active grouping, speaker roles and saved profiles in real time."],research:["5.1.2 research","Inspect height-channel capabilities and prepare an offline profile proposal."],firmware:["Firmware explorer","Compare reported firmware images and OTA metadata."],transport:["Transport analyzer","Inspect and compare captured Linkplay UDP streams without replay."],diagnostics:["Diagnostics","Compare receiver logs, captured TCP media and Master V2 experiments."],audioTests:["Audio tests","Run a bounded Master V2 experiment and collect receiver, sender and wire evidence."],scanner:["API scanner","Probe known read-only commands and inspect their responses."],console:["API console","Send a single command and review the exact result."],upnp:["UPnP explorer","Inspect advertised services, actions and arguments."],snapshots:["State diff","Compare device state before and after a configuration change."],observations:["Observations","Review command responses across device and firmware versions."],system:["System & updates","Manage the local lab service, installed revision and log files."]};
-let devices=[],catalog=[],experimental=false,groupControl=false,heightControl=false,profileWrite=false,busy=false;
+let devices=[],catalog=[],experimental=false,groupControl=false,playerControl=false,heightControl=false,profileWrite=false,busy=false;
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const pretty=v=>JSON.stringify(v,null,2);
 const downloads={scan:null,console:null,upnp:null,diff:null,observations:null,activation:null,research:null,height:null};
@@ -14,7 +14,35 @@ async function run(label,fn){if(busy)return;busy=true;status(label);document.que
 function tab(name){if(name!=="groups")stopGroupMonitor();if(name!=="audioTests")stopAudioPoll();document.querySelectorAll(".page").forEach(p=>p.hidden=p.id!==name);document.querySelectorAll(".nav").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));$("heading").textContent=tabs[name][0];$("subtitle").textContent=tabs[name][1];if(name==="observations")run("Loading observations…",loadObs);if(name==="diagnostics")run("Checking diagnostics…",diagInfo);if(name==="audioTests")run("Checking local audio tests…",()=>audioLoad());if(name==="system")run("Reading system status…",systemLoad)}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 function fill(select,items){const old=select.value;select.replaceChildren(...items.map(([value,label])=>{let o=el("option",label);o.value=value;return o}));if(items.some(i=>String(i[0])===old))select.value=old}
-async function loadDevices(){devices=await api("devices");$("count").textContent=devices.length+" registered";$("deviceList").replaceChildren();if(!devices.length)$("deviceList").append(el("div","No players registered. Discover your network or add a device by IP.","empty"));for(let d of devices){const box=el("article",undefined,"device");box.append(el("small",d.model||"Linkplay"),el("h3",d.name),el("small",d.ip+" · "+d.scheme.toUpperCase(),"ip"),el("small","Firmware: "+(d.firmware||"unknown")));let btn=el("button","Explore API");btn.onclick=()=>{tab("scanner");$("scanDevice").value=d.ip;$("scanDevice").onchange()};box.append(btn);$("deviceList").append(box)}document.querySelectorAll(".device-select").forEach(s=>fill(s,devices.map(d=>[d.ip,d.name+" · "+d.ip])));let selected=new Set([...$("snapshotDevices").querySelectorAll(":checked")].map(x=>x.value));$("snapshotDevices").replaceChildren(...devices.map(d=>{let l=el("label",undefined,"check"),i=el("input");i.type="checkbox";i.value=d.ip;i.checked=!selected.size||selected.has(d.ip);l.append(i,document.createTextNode(d.name+" ("+d.ip+")"));return l}))}
+async function loadDevices(){devices=await api("devices");$("count").textContent=devices.length+" registered";$("deviceList").replaceChildren();if(!devices.length)$("deviceList").append(el("div","No players registered. Discover your network or add a device by IP.","empty"));for(let d of devices){const box=el("article",undefined,"device");box.append(el("small",d.model||"Linkplay"),el("h3",d.name),el("small",d.ip+" · "+d.scheme.toUpperCase(),"ip"),el("small","Firmware: "+(d.firmware||"unknown")));let btn=el("button","Explore API");btn.onclick=()=>{tab("scanner");$("scanDevice").value=d.ip;$("scanDevice").onchange()};box.append(btn);volumeControl(box,d.ip);$("deviceList").append(box)}document.querySelectorAll(".device-select").forEach(s=>fill(s,devices.map(d=>[d.ip,d.name+" · "+d.ip])));let selected=new Set([...$("snapshotDevices").querySelectorAll(":checked")].map(x=>x.value));$("snapshotDevices").replaceChildren(...devices.map(d=>{let l=el("label",undefined,"check"),i=el("input");i.type="checkbox";i.value=d.ip;i.checked=!selected.size||selected.has(d.ip);l.append(i,document.createTextNode(d.name+" ("+d.ip+")"));return l}))}
+// Explicit device reads, write once on release, then display verified hardware readback.
+function volumeControl(root,ip,leaderIp=null){
+ const wrap=el("div",undefined,"volume-control"),label=el("label"),caption=el("span","Volume"),slider=el("input"),note=el("small","Read current volume first."),actions=el("div",undefined,"inline wrap-actions");
+ const read=el("button","Read volume"),mute=el("button","Mute");for(const b of [read,mute])b.type="button";
+ slider.type="range";slider.min="0";slider.max="100";slider.step="1";slider.value="0";slider.disabled=true;mute.hidden=true;
+ const req={ip,...(leaderIp?{leader_ip:leaderIp}:{})};let last=null;
+ function show(state){
+  last=state;const valid=Number.isInteger(state?.volume);slider.disabled=!valid||!playerControl;
+  if(valid){slider.value=String(state.volume);caption.textContent="Volume · "+state.volume+"%";note.textContent=playerControl?(leaderIp?"Individual follower":"Device volume (leader may affect group)"):"Read-only · player control disabled";}
+  else{caption.textContent="Volume · unknown";note.textContent="No verified device volume.";}
+  mute.hidden=!playerControl||![0,1].includes(state?.mute);mute.textContent=state?.mute===1?"Unmute":"Mute";
+ }
+ read.onclick=()=>run("Reading player volume…",async()=>{try{show(await api("player/state",req))}catch(e){show(null);throw e}});
+ async function update(change){
+  if(!playerControl||!last||busy){show(last);return}
+  slider.disabled=true;mute.disabled=true;
+  await run("Setting player volume / mute…",async()=>{
+   try{const r=await api("player/control",{...req,...change,confirm:true});show(r.state);if(!r.verified){note.textContent="Change not verified; showing last readback.";throw Error("Player change not verified.")}}
+   catch(e){if(!note.textContent.startsWith("Change not verified")){show(null);note.textContent="Read volume again; change not verified.";}throw e}
+   finally{mute.disabled=false}
+  });
+ }
+ slider.oninput=()=>{caption.textContent="Volume · "+slider.value+"% (release to apply)"};
+ slider.onchange=()=>update({volume:Number(slider.value)});
+ mute.onclick=()=>update({mute:last?.mute!==1});
+ label.append(caption,slider);actions.append(read,mute);wrap.append(label,actions,note);root.append(wrap);
+ return wrap;
+}
 function choose(id){let ip=$(id).value;if(!ip)throw Error("Register a player first.");return ip}
 $("discover").onclick=()=>run("Searching LAN…",async()=>{let found=await api("discover",{});await loadDevices();if(!found.length)throw Error("No validated players found via SSDP. Try adding by IP.")});
 $("add").onsubmit=e=>{e.preventDefault();run("Validating player…",async()=>{await api("devices",{ip:$("ip").value.trim()});$("ip").value="";await loadDevices()})};
@@ -130,15 +158,17 @@ const groupNames={ungrouped:"Ungrouped",multiroom:"Multiroom",home_theater:"Home
 function groupMode(m){return groupNames[m]||"Unknown"}
 function groupStatus(message,error=false){$("groupStatus").textContent=message;$("groupStatus").classList.toggle("group-live",groupMonitor.live&&!error)}
 function groupControls(){ $("groupToggle").textContent=groupMonitor.live?"Stop live monitor":"Start live monitor"; $("groupDevice").disabled=groupMonitor.live||groupMonitor.activating; $("groupInterval").disabled=groupMonitor.live||groupMonitor.activating; $("groupSaved").disabled=groupMonitor.live||groupMonitor.activating; }
-function stopGroupMonitor(){if(!groupMonitor.live)return;groupMonitor.live=false;groupMonitor.generation++;clearTimeout(groupMonitor.timer);groupMonitor.timer=null;groupControls();groupStatus("Monitoring stopped. Log retained.")}
+function stopGroupMonitor(){if(!groupMonitor.live)return;groupMonitor.live=false;groupMonitor.generation++;clearTimeout(groupMonitor.timer);groupMonitor.timer=null;groupControls();if(groupMonitor.last)renderGroup(groupMonitor.last);groupStatus("Monitoring stopped. Log retained.")}
 function renderGroup(sample){
  const t=sample.topology,root=$("groupTopology");root.replaceChildren();
  let leader=el("article",undefined,"device topology-leader");
  leader.append(el("small",t.mode==="follower"?"SELECTED FOLLOWER":"SELECTED PLAYER"),el("h3",sample.device.name||sample.device.ip),el("small",sample.device.ip+" · "+(sample.device.model||"Linkplay"),"ip"),el("h3",groupMode(t.mode),"mode-title"),el("small","group_type: "+(t.group_type??"—")+" · surround: "+(t.surround??"—")+" · followers: "+(t.member_count??"—")));
  if(t.mode==="follower"&&t.leader_ip){leader.append(el("small","Reported leader: "+t.leader_ip));if(devices.some(d=>d.ip===t.leader_ip)){let b=el("button","Select reported leader");b.onclick=()=>{stopGroupMonitor();$("groupDevice").value=t.leader_ip;groupSelectionChanged();sampleGroup(false)};leader.append(b)}}
+ if(!groupMonitor.live)volumeControl(leader,sample.device.ip);
  root.append(leader);
- if(t.members.length){root.append(el("div","Reported followers","topology-link"));const grid=el("div",undefined,"topology-members");for(let m of t.members){let card=el("article",undefined,"device topology-member");card.append(el("small",m.role),el("h3",m.name||m.ip||"Unknown member"),el("small",m.ip||"Address unknown","ip"),el("div","group_channel: "+(m.group_channel??"—"),"channel"),el("small","channel: "+(m.channel??"—")+" · volume: "+(m.volume??"—")+" · mute: "+(m.mute??"—")));grid.append(card)}root.append(grid)}
+ if(t.members.length){root.append(el("div","Reported followers","topology-link"));const grid=el("div",undefined,"topology-members");for(let m of t.members){let card=el("article",undefined,"device topology-member");card.append(el("small",m.role),el("h3",m.name||m.ip||"Unknown member"),el("small",m.ip||"Address unknown","ip"),el("div","group_channel: "+(m.group_channel??"—"),"channel"),el("small","channel: "+(m.channel??"—")+" · volume: "+(m.volume??"—")+" · mute: "+(m.mute??"—")));if(!groupMonitor.live&&devices.some(d=>d.ip===m.ip))volumeControl(card,m.ip,sample.device.ip);grid.append(card)}root.append(grid)}
  else if(t.member_count===0&&t.mode==="ungrouped")root.append(el("div","No active followers reported.","empty"));
+ if(groupControl&&!groupMonitor.live&&["ungrouped","multiroom"].includes(sample.control_mode||t.mode))renderGroupEdit(root,sample);
  $("groupWarnings").replaceChildren(...t.warnings.map(x=>el("div",x,"group-warning")));
  const profiles=sample.saved.profiles,profileRoot=$("groupProfiles");profileRoot.replaceChildren();$("profileStatus").textContent=sample.saved.outcome;
  if(profiles===null)profileRoot.append(el("p","No readable saved-profile list returned."));
@@ -156,6 +186,36 @@ function renderGroup(sample){
  }
  row.append(left,actions);profileRoot.append(row)}
  $("groupRaw").textContent=pretty(sample.raw);
+}
+function renderGroupEdit(root,sample){
+ const members=sample.topology.members,card=el("div",undefined,"panel group-edit");
+ card.append(el("h2","Multiroom controls"),el("small","Ordinary multiroom only · theatre and saved profiles stay separate."));
+ const choices=devices.filter(d=>d.ip!==sample.device.ip), add=el("select"),kick=el("select"),mode=el("select");
+ fill(add,choices.filter(d=>!members.some(m=>m.ip===d.ip)).map(d=>[d.ip,d.name+" · "+d.ip]));
+ fill(kick,members.filter(m=>choices.some(d=>d.ip===m.ip)).map(m=>[m.ip,m.name||m.ip]));
+ fill(mode,[["modern","Modern (HTTPS)"],["legacy","Legacy (ConnectMasterAp)"]]);
+ const addBtn=el("button","Add player"),kickBtn=el("button","Remove player"),allBtn=el("button","Ungroup all");
+ const label=(title,node)=>{const l=el("label",title);l.append(node);return l};
+ const actions=el("div",undefined,"toolbar");actions.append(label("Add standalone player",add),label("Join API",mode),addBtn);
+ const removals=el("div",undefined,"toolbar");removals.append(label("Remove current member",kick),kickBtn,allBtn);
+ async function edit(action){
+  if(busy||groupMonitor.activating||groupMonitor.live||$("groupDevice").value!==sample.device.ip)return;
+  const ip=action==="join"?add.value:action==="kick"?kick.value:null;
+  if(action!=="ungroup"&&!ip){groupStatus("Select a player first.",true);return}
+  if(!confirm((action==="join"?"Join "+ip:action==="kick"?"Remove "+ip:"Ungroup all followers")+" on "+sample.device.name+"? Active multiroom playback may change."))return;
+  groupMonitor.activating=true;groupMonitor.generation++;groupControls();
+  try{await run("Updating multiroom group…",async()=>{
+   if(groupMonitor.pending){try{await groupMonitor.pending}catch(_){}}
+   const r=await api("groups/edit",{ip:sample.device.ip,member_ip:ip,action,join_mode:mode.value,confirm:true});
+   downloads.activation=r;$("activationOutput").textContent=pretty(r);
+   groupMonitor.last=r.after;groupMonitor.signature=JSON.stringify(r.after.signature);renderGroup(r.after);
+   groupStatus(r.verified?"Group change verified.":"Group change not verified; inspect current topology.",!r.verified);
+   if(!r.verified)throw Error("Group change unverified. No retry sent.");
+  })}finally{groupMonitor.activating=false;groupControls()}
+ }
+ addBtn.onclick=()=>edit("join");kickBtn.onclick=()=>edit("kick");allBtn.onclick=()=>edit("ungroup");
+ if(!add.value)actions.hidden=true;if(!kick.value){kick.hidden=true;kickBtn.hidden=true}if(!members.length)removals.hidden=true;
+ card.append(actions,removals);root.append(card);
 }
 async function deleteProfile(sample,profile){
  if(busy||groupMonitor.activating||$("groupDevice").value!==sample.device.ip)return;
@@ -331,13 +391,21 @@ $("audioHeader").onchange=()=>{
   $("audioRenderer").value="precise";$("audioPacing").value="absolute";
   $("audioQueue").value="8192";$("audioProbe").checked=true;$("audioLevel").value="-26";
   if(!audioSetup?.pcm_header_extended_available)$("audioSeconds").value=String(Math.min(Number($("audioSeconds").value)||30,30));
-  $("audioVolume").value=String(Math.min(Number($("audioVolume").value)||35,35));
   $("audioCapture").checked=true;$("audioLog").checked=true;$("audioFresh").checked=true;
  }
  audioOptions();
 };
 $("audioRenderer").onchange=audioOptions;$("audioCodec").onchange=audioOptions;$("audioLog").onchange=audioOptions;
+let audioVolumeIP=null;
+function audioVolumeSelected(){
+ const ip=$("audioDevice").value;
+ if(ip===audioVolumeIP)return;
+ audioVolumeIP=ip;$("audioVolumeControl").replaceChildren();
+ if(ip)volumeControl($("audioVolumeControl"),ip);
+}
+$("audioDevice").onchange=audioVolumeSelected;
 async function audioLoad(prefer=null){
+ audioVolumeSelected();
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;audioOptions();
  $("audioJoinNote").textContent=r.modern_join_available?"Modern join available for experimental HTTPS devices. No automatic fallback.":"Modern join requires the updated experiment/master-v2 checkout.";
@@ -416,15 +484,15 @@ $("audioForm").onsubmit=e=>{e.preventDefault();run("Starting diagnostic test…"
  const req={ip,join_mode:$("audioJoinMode").value||"legacy",codec:$("audioCodec").value,pcm_header:$("audioHeader").value||"native",sample_rate:Number($("audioRate").value),bitrate:Number($("audioBitrate").value),
  seconds:Number($("audioSeconds").value),pair:$("audioPair").value,renderer:$("audioRenderer").value,pacing:$("audioPacing").value,sink:$("audioSink").value,
  queue_frames:Number($("audioQueue").value),queue_probe:$("audioProbe").checked,tone_dbfs:Number($("audioLevel").value),
- max_volume:Number($("audioVolume").value),capture:$("audioCapture").checked,receiver_log:$("audioLog").checked,refresh_log:$("audioFresh").checked,confirm:true};
+ max_volume:100,capture:$("audioCapture").checked,receiver_log:$("audioLog").checked,refresh_log:$("audioFresh").checked,confirm:true};
  if(req.join_mode==="modern"&&!audioSetup?.modern_join_available)throw Error("Update the Master V2 checkout first.");
  if(req.pcm_header==="divide10"){
-  if(!audioSetup?.pcm_header_available)throw Error("Update Master V2 first.");
+  if(!audioSetup?.pcm_header_available||!audioSetup?.full_volume_available)throw Error("Update Master V2 first to remove the old volume ceiling.");
   if((req.sample_rate===48000||req.seconds>30)&&!audioSetup?.pcm_header_extended_available)throw Error("Update Master V2 for 48 kHz or marker tests longer than 30 seconds.");
-  if(req.codec!=="pcm"||![44100,48000].includes(req.sample_rate)||req.seconds>120||req.tone_dbfs!==-26||req.max_volume>35||req.renderer!=="precise"||req.pacing!=="absolute"||!req.capture)throw Error("Divide-by-10 marker requires 44.1/48 kHz PCM, precise/absolute, at most 120 seconds, -26 dBFS, volume <=35% and PCAP.");
+  if(req.codec!=="pcm"||![44100,48000].includes(req.sample_rate)||req.seconds>120||req.tone_dbfs!==-26||req.renderer!=="precise"||req.pacing!=="absolute"||!req.capture)throw Error("Divide-by-10 marker requires 44.1/48 kHz PCM, precise/absolute, at most 120 seconds, -26 dBFS and PCAP.");
  }
  const headerNote=req.pcm_header==="divide10"?" Experimental wire marker "+(req.sample_rate/10)+"; actual PCM stays "+req.sample_rate+".":"";
- if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume below "+req.max_volume+"%. The test changes temporary group membership."+headerNote))return;
+ if(!confirm("Play a "+req.seconds+" second diagnostic tone on "+name+"? Confirm the player is standalone, stopped and at a comfortable volume. The test changes temporary group membership."+headerNote))return;
  const r=await api("audio-tests/start",req);
  await audioLoad(r.id);
 })};
@@ -441,7 +509,7 @@ $("audioBundle").onclick=()=>run("Preparing evidence download…",async()=>{
 });
 
 $("export").onclick=e=>{if(!confirm("Export contains raw responses, device addresses and potentially private data. Download locally?"))e.preventDefault()};
-run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;heightControl=groupControl&&!!info.height_control;profileWrite=heightControl&&!!info.profile_write;$("heightCreatePanel").hidden=!profileWrite;$("heightWriteNotice").hidden=profileWrite;$("controlNotice").textContent=groupControl?(heightControl?"Group Control enabled. Experimental saved height pair (13) activation enabled; independent height audio not verified.":"Group Control enabled. Activate existing verified profiles. For role 13, set OPENWIIM_HEIGHT_CONTROL=1."):"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});
+run("Loading workspace…",async()=>{let info=await api("info");catalog=info.catalog;experimental=info.experimental;groupControl=!!info.group_control;playerControl=!!info.player_control||groupControl;heightControl=groupControl&&!!info.height_control;profileWrite=heightControl&&!!info.profile_write;$("heightCreatePanel").hidden=!profileWrite;$("heightWriteNotice").hidden=profileWrite;$("controlNotice").textContent=groupControl?(heightControl?"Group Control enabled. Experimental saved height pair (13) activation enabled; independent height audio not verified.":"Group Control enabled. Activate existing verified profiles. For role 13, set OPENWIIM_HEIGHT_CONTROL=1."):"Group Control disabled. Set OPENWIIM_GROUP_CONTROL=1 to enable."; $("version").textContent="v"+info.version;$("mode").textContent=experimental?"Experimental enabled":groupControl?"Group control":"Read-only";$("experiment").hidden=!experimental;fill($("knownCommand"),catalog.map(c=>[c.command,c.command+" — "+c.description]));resultRows();await loadDevices();await loadSnapshots()});
 
 // Local service maintenance. No background fetches or arbitrary commands.
 let systemRevision=null,masterRevision=null,systemSnapshot=null;

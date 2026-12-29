@@ -35,6 +35,21 @@ assert.equal(activationCalls,2);assert.equal(lastActivation.group_id,"height-pro
 assert(confirmation.includes("independent height audio not verified"));
 assert.equal(ids.groupToggle.textContent,"Start live monitor");
 assert(ids.groupStatus.textContent.includes("verified"));
+// Player control: confirm explicit read, slider release writes exactly once and uses returned state.
+let volumeWrites=[],vol=16;
+ctx.fetch=async(path,opts)=>({ok:true,json:async()=>{
+ if(path.endsWith("/player/state"))return {volume:vol,mute:0};
+ if(path.endsWith("/player/control")){let req=JSON.parse(opts.body);volumeWrites.push(req);vol=req.volume;return {verified:true,state:{volume:vol,mute:0}}}
+ throw Error("Unexpected player route "+path);
+}});
+const widget=new Node("div");ctx.widget=widget;
+vm.runInContext('volumeControl(widget,devices[0].ip)',ctx);
+const box=widget.children[0],slider=box.children[0].children[1],read=box.children[1].children[0];
+assert(slider.disabled);read.click();await flush();
+assert.equal(slider.value,"16");assert(!slider.disabled);
+slider.value="72";slider.oninput();assert.equal(volumeWrites.length,0);
+slider.onchange();await flush();
+assert.equal(volumeWrites.length,1);assert.equal(volumeWrites[0].volume,72);assert.equal(slider.value,"72");assert(!slider.disabled);
 // Diagnostics: mock local API responses and assert summary-only rendering and exports.
 let source={size:1234,name:"test.log"}, wireFile={size:2048,name:"test.pcap"}, reportFile={size:1024,name:"test.json"};
 let sent=[];
@@ -64,17 +79,17 @@ let audioRequest=null;
 const savedRun={id:"a".repeat(32),status:"completed",stage:"Finished",created:new Date().toISOString(),
  receiver:{name:"Center",ip:device.ip},analysis:{sender:{sender_pass:true,completion_residual_ms:2,virtual_unserved_ms:0},receiver:{last_timestamp:"12-29 01:02:05.000"}},warnings:[],files:["sender.json","evidence.zip"]};
 ctx.fetch=async(path,options)=>({ok:true,json:async()=>{
- if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,rootfs_available:true,capture_tool_available:true,decoder_mask_available:true,modern_join_available:true,pcm_header_available:true,pcm_header_extended_available:true,active:null};
+ if(path.endsWith("/audio-tests/info"))return {enabled:true,master_available:true,rootfs_available:true,capture_tool_available:true,decoder_mask_available:true,modern_join_available:true,pcm_header_available:true,pcm_header_extended_available:true,full_volume_available:true,active:null};
  if(path.endsWith("/audio-tests/runs"))return [savedRun];
  if(path.endsWith("/audio-tests/start")){audioRequest=JSON.parse(options.body);return savedRun}
  if(path.endsWith("/audio-tests/runs/"+savedRun.id))return savedRun;
  throw Error("Unexpected audio test route "+path);
 }});
 await vm.runInContext("audioLoad()",ctx);
-for(const [id,value] of Object.entries({audioDevice:device.ip,audioJoinMode:"modern",audioCodec:"pcm",audioRate:"44100",audioBitrate:"320",audioSeconds:"30",audioPair:"front",audioRenderer:"precise",audioPacing:"absolute",audioSink:"discard",audioQueue:"8192",audioLevel:"-26",audioVolume:"35"}))ids[id].value=value;
+for(const [id,value] of Object.entries({audioDevice:device.ip,audioJoinMode:"modern",audioCodec:"pcm",audioRate:"44100",audioBitrate:"320",audioSeconds:"30",audioPair:"front",audioRenderer:"precise",audioPacing:"absolute",audioSink:"discard",audioQueue:"8192",audioLevel:"-26"}))ids[id].value=value;
 ids.audioCapture.checked=true;ids.audioProbe.checked=true;ids.audioLog.checked=true;ids.audioFresh.checked=true;
 ids.audioForm.onsubmit({preventDefault(){}});await flush();
-assert(audioRequest?.confirm);assert.equal(audioRequest.codec,"pcm");assert.equal(audioRequest.join_mode,"modern");assert.equal(audioRequest.queue_frames,8192);
+assert(audioRequest?.confirm);assert.equal(audioRequest.max_volume,100);assert.equal(audioRequest.codec,"pcm");assert.equal(audioRequest.join_mode,"modern");assert.equal(audioRequest.queue_frames,8192);
 assert.equal(audioRequest.sample_rate,44100);assert.equal(audioRequest.seconds,30);assert(audioRequest.capture&&audioRequest.receiver_log&&audioRequest.refresh_log);
 assert(confirmation.includes("diagnostic tone"));assert(ids.audioRunStatus.textContent.includes("COMPLETED"));
 ids.audioBundle.click();await flush();assert(downloads.at(-1).endsWith(".zip"));

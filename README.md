@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.4** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.8.5** is a hardware-testing preview with active topology and live grouping research.
 
 ## Research milestone — native stereo playback (2026-12-27)
 
@@ -557,10 +557,11 @@ standalone, stopped receiver and PCM → **Divide by 10 (4410 / 4800 marker)**.
 Choose actual input 44100 or 48000 Hz and duration up to 120 seconds; the
 UI sets precise absolute pacing, queue 8192, -26 dBFS and capture on.
 Update Master V2 first for 48 kHz or longer than 30 seconds. Keep receiver
-volume low (10% recommended for initial trials, ceiling 35%). A volume above
-the ceiling aborts before join, with the observed value and limit in the report.
-Choose Modern join on the Ultra, or the already validated join mode for the
-other player. No fallback or automatic volume write.
+at a comfortable level (10% recommended for initial trials). The previous hard
+35% marker ceiling is removed; the updated CLI still supports an optional
+explicit --max-volume limit. No automatic volume adjustment.
+Choose the already validated join mode for the receiver (Modern also worked
+on the owner’s Mini with the 4410 marker). No fallback or automatic volume write.
 
 The master interposes the common send/write functions in its temporary MIPS
 executable, scoped to native TCP media port 26001 and the nominated receiver.
@@ -576,3 +577,26 @@ successful header check nor sender timing proves physical output or sync.
 The native interposer and core were tested on host loopback for both rates.
 The MIPS build and 4410 marker were verified in owner captures on Ultra and
 Pro. The 4800 marker and 120-second playback require new hardware tests.
+
+
+### Local player controls (0.8.5)
+
+Enable `OPENWIIM_PLAYER_CONTROL=1` for volume/mute only (already enabled by
+`OPENWIIM_GROUP_CONTROL=1`). Use the Devices page or Audio tests receiver
+control: **Read volume**, then drag/release the slider or mute/unmute. Each
+write is explicit, performed once, and the actual device state is read back.
+The ordinary device API on a group leader may affect the group; for an
+individual follower use its slider in the Group explorer, routed through the
+verified leader. Stop the live topology monitor to edit controls.
+No player control writes while a Master V2 experiment is active.
+
+With group control enabled, Group explorer supports adding a standalone
+registered player (choose Legacy or Modern), removing a verified member,
+and ungrouping ordinary multiroom groups. Modern joins use the freshly
+identified leader UUID and HTTPS; no retry or fallback is attempted.
+Home-theatre roles and saved profiles are not altered by ordinary grouping.
+Groups with unrecognized/inconsistent topology are deliberately refused.
+Readback confirms membership on the selected leader, not acoustic sync.
+These device controls are tested with simulated API responses, not every
+physical model. Reference: [Arylic HTTP API](https://developer.arylic.com/httpapi/)
+and [WiiM Control](https://github.com/tristanreid/wiim-control).

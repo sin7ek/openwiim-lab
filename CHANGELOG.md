@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.5 — 2026-12-29
+
+- Add actual local volume sliders and mute with readback on Devices, Audio tests and Group explorer, including individual follower controls through the verified leader.
+- Add ordinary multiroom join (Modern/Legacy), member removal and ungroup with explicit confirmation and membership readback. Existing theatre/profile operations remain separate.
+- Remove the artificial 35%/60% test volume ceilings by default; optional CLI ceiling stays supported. Update Master V2 first. No automatic volume adjustment during tests.
+- Owner Mini (Buiten): Modern join, 30 s 44.1 kHz PCM with 4410 marker, matching reported renderer and verified wire framing; no XRUN/sync-lost lines. Acoustic output not measured.
+
 ## 0.8.4 — 2026-12-29
 
 - Extend the opt-in PCM header-only experiment to actual 44.1/48 kHz, corresponding markers 4410/4800, and durations through 120 seconds. Requires updated Master V2 for 48 kHz or runs longer than 30 seconds; safeguards and capture verification retained.

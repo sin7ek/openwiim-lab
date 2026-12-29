@@ -156,9 +156,9 @@
           <label>Local sink<select id="audioSink"><option value="discard" selected>Discard (no local FIFO)</option><option value="fifo">FIFO</option></select></label>
           <label>Buffer frames<select id="audioQueue"><option value="8192" selected>8192</option><option value="4096">4096</option><option value="2048">2048</option></select></label>
           <label>Tone level<select id="audioLevel"><option value="-26" selected>−26 dBFS</option><option value="-18">−18 dBFS</option><option value="-12">−12 dBFS</option></select></label>
-          <label>Volume ceiling (%)<input type="number" id="audioVolume" value="35" min="1" max="60" required></label>
         </div>
       </details>
+      <div id="audioVolumeControl"></div>
       <div class="checks">
         <label class="check"><input id="audioProbe" type="checkbox" checked>Virtual queue probe</label>
         <label class="check"><input id="audioCapture" type="checkbox" checked>Capture native WMRM traffic</label>

@@ -47,7 +47,7 @@ class Settings(BaseModel):
     queue_frames: Literal[2048,4096,8192] = 8192
     queue_probe: bool = True
     tone_dbfs: Literal[-26,-18,-12] = -26
-    max_volume: int = Field(default=35,ge=1,le=60,strict=True)
+    max_volume: int = Field(default=100,ge=1,le=100,strict=True)
     capture: bool = True
     receiver_log: bool = True
     refresh_log: bool = True
@@ -58,9 +58,9 @@ class Settings(BaseModel):
         network.local_ip(self.ip)
         if self.renderer == "legacy" and (self.queue_frames != 2048 or self.queue_probe):
             raise ValueError("Legacy renderer requires 2048 frames and no queue probe.")
-        if self.pcm_header=="divide10" and (self.codec!="pcm" or self.tone_dbfs!=-26 or self.max_volume>35
+        if self.pcm_header=="divide10" and (self.codec!="pcm" or self.tone_dbfs!=-26
                 or self.renderer!="precise" or self.pacing!="absolute" or not self.capture):
-            raise ValueError("Divide-by-10 marker requires PCM 44100/48000, precise/absolute, at most 120 s, -26 dBFS, max volume <=35 and PCAP.")
+            raise ValueError("Divide-by-10 marker requires PCM 44100/48000, precise/absolute, at most 120 s, -26 dBFS and PCAP.")
         return self
 
 def write_private(path, data):
@@ -278,6 +278,13 @@ class Runner:
         except OSError:
             return False
 
+    def full_volume_available(self):
+        try:
+            with self.script.open("rb") as f:
+                return b"PCM_HEADER_VOLUME_CAP_OPTIONAL = True" in f.read(262144)
+        except OSError:
+            return False
+
     def info(self):
         return {"enabled":self.enabled,"master_available":self.script.is_file(),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
@@ -286,6 +293,7 @@ class Runner:
                 "modern_join_available":self.modern_join_available(),
                 "pcm_header_available":self.pcm_header_available(),
                 "pcm_header_extended_available":self.pcm_header_extended_available(),
+                "full_volume_available":self.full_volume_available(),
                 "active":self.active_id if self.task and not self.task.done() else None}
 
     def directory(self,rid):
@@ -330,6 +338,8 @@ class Runner:
             raise ValueError("Update Master V2 before the PCM marker experiment.")
         if s.pcm_header=="divide10" and (s.sample_rate==48000 or s.seconds>30) and not self.pcm_header_extended_available():
             raise ValueError("Update Master V2 for 48 kHz or marker tests longer than 30 seconds.")
+        if s.pcm_header=="divide10" and s.max_volume>35 and not self.full_volume_available():
+            raise ValueError("Update Master V2 to remove the old PCM marker volume ceiling.")
         if s.capture and not shutil.which("dumpcap"):raise ValueError("Install and configure non-root dumpcap first.")
         self.base.mkdir(mode=0o700,parents=True,exist_ok=True)
         if self.base.is_symlink():raise ValueError("Invalid run directory.")

@@ -23,7 +23,7 @@ D={"ip":"192.168.10.11","name":"Center","scheme":"https","uuid":"test"}
 
 class SettingsTests(unittest.TestCase):
     def test_validate_and_build_commands(self):
-        for opts in ({"ip":"8.8.8.8"},{"seconds":121},{"max_volume":61},{"renderer":"legacy"},{"codec":"bogus"},{"command":"id"}):
+        for opts in ({"ip":"8.8.8.8"},{"seconds":121},{"max_volume":101},{"renderer":"legacy"},{"codec":"bogus"},{"command":"id"}):
             with self.assertRaises(ValidationError):
                 a.Settings(**({"ip":D["ip"]}|opts))
         s=a.Settings(ip=D["ip"],codec="pcm",confirm=True)
@@ -45,9 +45,11 @@ class SettingsTests(unittest.TestCase):
 
     def test_header_mode_validation_and_wire_proof(self):
         base=dict(ip=D["ip"],codec="pcm",sample_rate=44100,pcm_header="divide10")
-        for bad in ({"capture":False},{"sample_rate":32000},{"codec":"mp3"},{"seconds":121},{"tone_dbfs":-18},{"max_volume":36},{"pacing":"relative"}):
+        for bad in ({"capture":False},{"sample_rate":32000},{"codec":"mp3"},{"seconds":121},{"tone_dbfs":-18},{"max_volume":101},{"pacing":"relative"}):
             with self.assertRaises(ValidationError):a.Settings(**(base|bad))
         settings=a.Settings(**base)
+        self.assertEqual(settings.max_volume,100)
+        self.assertEqual(a.Settings(**(base|{"max_volume":75})).max_volume,75)
         args=a.make_command(settings,D,"192.168.10.5",Path("/tmp/master.py"),Path("/tmp/root"),Path("/tmp/run"))
         self.assertEqual(args[args.index("--pcm-header")+1],"divide10")
         row=dict(status="analyzed",media_codec="pcm",sample_rate=44100,wire_header_rate=4410,
@@ -82,6 +84,9 @@ class SettingsTests(unittest.TestCase):
             self.assertFalse(runner.pcm_header_extended_available())
             runner.script.write_text('"--pcm-header"\nPCM_HEADER_RATES = (44100, 48000)\nPCM_HEADER_MAX_SECONDS = 120')
             self.assertTrue(runner.pcm_header_extended_available())
+            self.assertFalse(runner.full_volume_available())
+            with runner.script.open("a") as f:f.write("\nPCM_HEADER_VOLUME_CAP_OPTIONAL = True")
+            self.assertTrue(runner.full_volume_available())
 
     def test_volume_preflight_report(self):
         from openwiim_lab import master_report
