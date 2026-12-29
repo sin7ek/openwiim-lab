@@ -393,7 +393,7 @@ function applyMatrixPreset(name){
  for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).value=String(m[p][side][i]);
 }
 function matrixPreview(){
- const enabled=$("multiEngine").value==="v4"&&audioSetup?.matrix_available;
+ const enabled=["v4","v5"].includes($("multiEngine").value)&&audioSetup?.matrix_available;
  const m=enabled?matrixInput():matrixPreset("reference");
  let clipped=false,invalid=false;
  for(const p of multiPairs){
@@ -450,7 +450,8 @@ async function audioLoad(prefer=null){
  audioVolumeSelected();
  audioSetup=await api("audio-tests/info");
  const r=audioSetup;audioOptions();
- $("multiReady").textContent=r.matrix_available?"Master V4.1 · channel matrix available":r.v4_available?"Master V4 available · update for channel matrix":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
+ $("multiReady").textContent=r.v5_available?"Master V5 · up to 60 min diagnostics":r.matrix_available?"Master V4.1 · channel matrix available":r.v4_available?"Master V4 available · update for channel matrix":r.multi_available?"Master V3 available · update Master for V4":"Update Master via System & updates";
+ if(!r.v5_available&&$("multiEngine").value==="v5")$("multiEngine").value="v4";
  if(!r.v4_available)$("multiEngine").value="v3";
  else if(!$("multiEngine").value)$("multiEngine").value="v4";
  multiOptions();
@@ -473,7 +474,9 @@ function audioRender(r){
  if(logNames.includes(previousFile)&&previousId===r?.id)selector.value=previousFile;
  $("audioLogView").disabled=!logNames.length;
  if(previousId!==r?.id){$("audioLogText").textContent="No log opened.";$("audioLogViewNote").textContent="Choose a text log to inspect.";}
- $("audioRunStatus").textContent=r?r.status.toUpperCase()+" · "+r.stage:"No run selected.";
+ $("audioRunStatus").textContent=r?r.status.toUpperCase()+" · "+r.stage+(r.status==="running"&&r.sender_started?" · "+Math.max(0,Math.floor((Date.now()-Date.parse(r.sender_started))/1000))+" s elapsed including setup":""):"No run selected.";
+ $("audioSummary").disabled=!r?.files?.includes("summary.zip");
+ $("audioBundle").disabled=!r?.files?.includes("evidence.zip");
  $("audioResult").textContent=r?pretty(r.analysis):"No run selected.";
  const slots=r?.settings?.targets?.map(t=>[t.pair, t.pair+" · "+t.ip])||(r? [["single",r.receiver?.name||"Receiver"]]:[]);
  const refetchHistory=r?.analysis?.refetched_logs||{};
@@ -538,7 +541,7 @@ function audioRender(r){
   ]){const tr=el("tr");tr.append(el("th",key),el("td",value));body.append(tr)}
   table.append(body);$("audioMetrics").append(table);
  }
- $("audioFiles").replaceChildren(...(r?.files||[]).filter(n=>n!=="evidence.zip").map(n=>{
+ $("audioFiles").replaceChildren(...(r?.files||[]).filter(n=>!["evidence.zip","summary.zip"].includes(n)).map(n=>{
    const a=el("a",n);a.href="/api/audio-tests/runs/"+r.id+"/files/"+n;a.download=n;
    a.onclick=e=>{if(!confirm("Download private local experiment evidence?"))e.preventDefault()};
    return a;
@@ -550,7 +553,7 @@ async function audioReadRun(){
  if($("audioRunSelect").value!==id)return;
  audioRender(r);
  // Refresh completed ZIP or an active run without replaying anything.
- if(!$("audioTests").hidden&&!document.hidden&&(["queued","running"].includes(r.status)||(!r.files.includes("evidence.zip")&&["completed","failed","cancelled"].includes(r.status)&&Date.now()-Date.parse(r.finished||r.created)<15000))){
+ if(!$("audioTests").hidden&&!document.hidden&&(["queued","running"].includes(r.status)||(!r.files.includes(r.settings?.engine==="v5"?"summary.zip":"evidence.zip")&&["completed","failed","cancelled"].includes(r.status)&&Date.now()-Date.parse(r.finished||r.created)<15000))){
   stopAudioPoll();audioTimer=setTimeout(()=>{if(audioPolling)return;audioPolling=true;audioReadRun().catch(e=>status(e.message,true)).finally(()=>audioPolling=false)},1500);
  }
 }
@@ -576,18 +579,23 @@ $("audioForm").onsubmit=e=>{e.preventDefault();run("Starting diagnostic test…"
  await audioLoad(r.id);
 })};
 function multiOptions(){
+ const v5=$("multiEngine").value==="v5"&&audioSetup?.v5_available;
  const v4=$("multiEngine").value==="v4"&&audioSetup?.v4_available;
+ const dsp=v4||v5;
+ for(const o of $("multiSeconds").options||[])o.disabled=Number(o.value)>120&&!v5;
+ if(Number($("multiSeconds").value)>120&&!v5)$("multiSeconds").value="120";
+ for(let i=0;i<8;i++){$("multiDelay"+i).disabled=!!v5;if(v5)$("multiDelay"+i).value="0";}
  if(!v4)$("multiSource").value="test";
  $("multiSource").disabled=!v4;
- $("multiDSP").hidden=!v4;
- $("multiMatrixPanel").hidden=!v4||!audioSetup?.matrix_available;
- for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).disabled=!v4||!audioSetup?.matrix_available;
+ $("multiDSP").hidden=!dsp;
+ $("multiMatrixPanel").hidden=!dsp||!audioSetup?.matrix_available;
+ for(const p of multiPairs)for(let side=0;side<2;side++)for(let i=0;i<8;i++)$("matrix-"+p+"-"+side+"-"+i).disabled=!dsp||!audioSetup?.matrix_available;
  matrixPreview();
  const external=v4&&$("multiSource").value!=="test";
  $("multiInputLabel").hidden=!external;
  $("multiPattern").disabled=external;
  $("multiInputName").required=!!external;
- $("multiInputNote").textContent=external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):"Test tones; gain and delay are optional in V4.";
+ $("multiInputNote").textContent=external?("Local input directory: "+audioSetup.input_directory+" · 48 kHz, eight channels in FL FR C LFE SL SR HL HR order. FIFO: start writer before the join barrier; no resampling or automatic remapping. External audio may be full scale."):v5?"V5: repeated 8 s diagnostic, uninterrupted clock; zero delay, local large PCAPs, compact ZIP.":"Test tones; gain and delay are optional in V4.";
 }
 $("multiEngine").onchange=multiOptions;
 $("multiSource").onchange=multiOptions;
@@ -595,11 +603,12 @@ $("multiForm").onsubmit=e=>{e.preventDefault();run("Starting multichannel PCM…
  if(!audioSetup?.multi_available||!audioSetup?.enabled)throw Error("Enable audio tests and update Master first.");
  const targets=multiPairs.map(pair=>({pair,ip:$("multi-"+pair).value,join_mode:$("multi-join-"+pair).value,header:$("multi-header-"+pair).value})).filter(t=>t.ip);
  if(!targets.length||new Set(targets.map(t=>t.ip)).size!==targets.length)throw Error("Select distinct receivers for at least one pair.");
- const engine=$("multiEngine").value==="v4"?"v4":"v3";
+ const engine=$("multiEngine").value;
+ if(engine==="v5"&&!audioSetup.v5_available)throw Error("Update Master for V5.");
  if(engine==="v4"&&!audioSetup.v4_available)throw Error("Update Master for V4.");
  const source=engine==="v4"?$("multiSource").value:"test";
  const req={targets,seconds:Number($("multiSeconds").value),pattern:$("multiPattern").value,receiver_log:$("multiLogs").checked,confirm:true,engine,source};
- if(engine==="v4"){
+ if(engine==="v4"||engine==="v5"){
   req.gain_db=Array.from({length:8},(_,i)=>Number($("multiGain"+i).value));
   req.delay_ms=Array.from({length:8},(_,i)=>Number($("multiDelay"+i).value));
   if(audioSetup.matrix_available){
@@ -623,6 +632,12 @@ $("audioStop").onclick=()=>run("Requesting test stop…",async()=>{
  const info=await api("audio-tests/info");if(!info.active)throw Error("No running audio test.");
  if(!confirm("Stop the active diagnostic tone and finish partial evidence? Check grouping in WiiM Home afterwards."))return;
  await api("audio-tests/runs/"+info.active+"/stop",{});await audioLoad(info.active);
+});
+$("audioSummary").onclick=()=>run("Preparing compact diagnostic download…",async()=>{
+ if(!audioCurrent?.files?.includes("summary.zip"))throw Error("Wait for the compact summary.");
+ if(confirm("Download aggregate diagnostics? Includes private local device names and IPs; no raw captures or syslogs.")){
+  const a=el("a");a.href="/api/audio-tests/runs/"+audioCurrent.id+"/files/summary.zip";a.download="openwiim-summary-"+audioCurrent.id+".zip";document.body.append(a);a.click();a.remove();
+ }
 });
 $("audioBundle").onclick=()=>run("Preparing evidence download…",async()=>{
  if(!audioCurrent?.files?.includes("evidence.zip"))throw Error("Wait for the evidence bundle to finish.");

@@ -22,10 +22,10 @@ import zipfile
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import network, syslog, master_wire, master_report, multi_wire, pcm_matrix
+from . import network, syslog, master_wire, master_report, multi_wire, pcm_matrix, long_wire
 
 FILES = {"state.json","sender.json","sender.log","capture.pcap",
-         "capture.log","receiver.log","receiver-decoded.log","analysis.json","evidence.zip"}
+         "capture.log","receiver.log","receiver-decoded.log","analysis.json","evidence.zip","summary.zip"}
 PAIRS=("front","center-sub","surround","height")
 FILES |= {"config.json"} | {f"{kind}-{pair}{ext}" for pair in PAIRS
     for kind,ext in (("capture",".pcap"),("capture",".log"),("receiver",".log"),("receiver-decoded",".log"))}
@@ -81,11 +81,11 @@ class MultiTarget(BaseModel):
 class MultiSettings(BaseModel):
     model_config=ConfigDict(extra="forbid")
     targets: list[MultiTarget]=Field(min_length=1,max_length=4)
-    seconds: Literal[8,16,24,32,40,48,56,64,72,80,88,96,104,112,120]=16
+    seconds: int=Field(default=16,ge=8,le=3600,strict=True)
     pattern: Literal["sequence","continuous"]="sequence"
     receiver_log: bool=True
     confirm: bool=False
-    engine: Literal["v3","v4"]="v3"
+    engine: Literal["v3","v4","v5"]="v3"
     source: Literal["test","raw","media","live"]="test"
     input_name: str|None=None
     gain_db: list[float]=Field(default_factory=lambda:[0.0]*8,min_length=8,max_length=8)
@@ -95,6 +95,10 @@ class MultiSettings(BaseModel):
 
     @model_validator(mode="after")
     def unique_targets(self):
+        if self.seconds%8 or (self.engine!="v5" and self.seconds>120):
+            raise ValueError("Duration must be a multiple of 8 s, max 120 s for V3/V4 or 3600 s for V5.")
+        if self.engine=="v5" and (self.source!="test" or any(self.delay_ms)):
+            raise ValueError("V5 long diagnostic uses generated periodic tones and zero delay only.")
         for t in self.targets: network.local_ip(t.ip)
         if len({t.ip for t in self.targets})!=len(self.targets) or len({t.pair for t in self.targets})!=len(self.targets):
             raise ValueError("Choose distinct IP addresses and pairs.")
@@ -186,14 +190,17 @@ async def get_route(receiver):
         raise ValueError("No distinct private source or local route interface.")
     return master,interface
 
-def capture_command(exe,interface,master,receiver,seconds,path):
+def long_capture_kb(seconds):
+    return max(CAPTURE_MAX_KB,seconds*300+50000)
+
+def capture_command(exe,interface,master,receiver,seconds,path,*,long=False):
     # Only route-derived interface, literal private address and native test ports.
     network.local_ip(master); network.local_ip(receiver)
     if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,15}",interface):
         raise ValueError("Invalid local interface.")
     return [exe,"-i",interface,"-p","-F","pcap","-s","0","-q",
             "-f",f"host {master} and host {receiver} and (port 24012 or port 25012 or port 26001 or port 27002)",
-            "-a",f"duration:{seconds+240}","-a",f"filesize:{CAPTURE_MAX_KB}","-w",str(path)]
+            "-a",f"duration:{seconds+240}","-a",f"filesize:{long_capture_kb(seconds) if long else CAPTURE_MAX_KB}","-w",str(path)]
 
 async def drain(proc,path):
     # Keep bounded logs while still draining pipes to avoid deadlock.
@@ -292,12 +299,32 @@ def save_log(d,raw,log,raw_name,decoded_name):
     if log is not None:write_private(d/decoded_name,log)
 
 def bundle(d):
+    # Compact shareable diagnostic: no raw PCM, PCAP, diagnostic archives,
+    # decoded receiver lines, MAC/UUID identity inventory or duplicated raw logs.
+    state=json.loads((d/"state.json").read_text())
+    tmp=d/"summary.zip.tmp"
+    try:
+        with tmp.open("xb") as f:
+            os.fchmod(f.fileno(),0o600)
+            with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_DEFLATED) as z:
+                clean={k:v for k,v in state.items() if k not in ("receiver_identities","archive_baselines","analysis","files")}
+                z.writestr("state.json",json.dumps(clean,indent=2))
+                for name in ("analysis.json","sender.json","config.json"):
+                    path=d/name
+                    if path.is_file() and not path.is_symlink():z.write(path,name)
+                z.writestr("README.txt","Aggregate experiment results. Contains private local IPs and device names. Raw captures/logs remain on the NUC; no acoustic output verification.\n")
+        os.replace(tmp,d/"summary.zip")
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    # Long captures can be gigabytes; never make a second giant archive.
+    if state.get("settings",{}).get("engine")=="v5":return
     tmp=d/"evidence.zip.tmp"
     try:
         with tmp.open("xb") as f:
             os.fchmod(f.fileno(),0o600)
             with zipfile.ZipFile(f,"w",compression=zipfile.ZIP_STORED) as z:
-                for name in sorted(FILES-{"evidence.zip"}):
+                for name in sorted(FILES-{"evidence.zip","summary.zip"}):
                     path=d/name
                     if path.is_file() and not path.is_symlink():z.write(path,name)
         os.replace(tmp,d/"evidence.zip")
@@ -443,6 +470,7 @@ class Runner:
                 "multi_available":(self.master_dir/"tools/master-v3.py").is_file() and (self.master_dir/"research/master-v2/pcm_router_shim.c").is_file(),
                 "v4_available":(self.master_dir/"tools/master-v4.py").is_file(),
                 "matrix_available":self.matrix_available(),
+                "v5_available":(self.master_dir/"tools/master-v5.py").is_file() and self.matrix_available(),
                 "input_directory":str(self.input_dir),
                 "rootfs_available":(self.root/"system/workdir/lib/libwmrm.so").is_file(),
                 "capture_tool_available":bool(shutil.which("dumpcap")),
@@ -518,6 +546,7 @@ class Runner:
             raise ValueError("Update the experiment/master-v2 checkout and configure A31 rootfs.")
         if not shutil.which("dumpcap"): raise ValueError("Non-root dumpcap required.")
         if s.engine=="v4" and not self.info()["v4_available"]: raise ValueError("Update Master for V4.")
+        if s.engine=="v5" and not self.info()["v5_available"]: raise ValueError("Update Master for V5.")
         if s.matrix is not None and not self.matrix_available():raise ValueError("Update Master for channel matrix support.")
         input_path=local_input(self.input_dir,s)
         targets=[]
@@ -527,7 +556,8 @@ class Runner:
             if t.join_mode=="modern" and device["scheme"]!="https": raise ValueError("Modern join needs HTTPS.")
             targets.append(dict(t.model_dump(), name=device["name"], scheme=device["scheme"]))
         self.base.mkdir(mode=0o700,parents=True,exist_ok=True)
-        if shutil.disk_usage(self.base).free<1024**3: raise ValueError("At least 1 GiB free is required.")
+        needed=1024**3+(len(targets)*long_capture_kb(s.seconds)*1024 if s.engine=="v5" else 0)
+        if shutil.disk_usage(self.base).free<needed: raise ValueError(f"At least {needed/1024**3:.1f} GiB free is required.")
         rid=uuid.uuid4().hex;d=self.base/rid;d.mkdir(mode=0o700)
         state={"id":rid,"status":"queued","stage":"Queued","created":iso(),"started":None,"finished":None,
                "receiver":{"name":"Multichannel · "+", ".join(t["name"] for t in targets)},
@@ -540,7 +570,7 @@ class Runner:
 
     async def run_multi(self,s,targets,devices,d,state,input_path=None):
         state.update(status="running",started=iso())
-        caps=[];tasks=[];sender_started=False;before={}
+        caps=[];tasks=[];sender_started=False;before={};poller=None
         def stage(label):
             state["stage"]=label;write_json(d/"state.json",state)
         def warn(msg):
@@ -558,7 +588,7 @@ class Runner:
             if len({r[0] for r in routes})!=1: raise ValueError("All receivers must use the same local master IP.")
             master=routes[0][0]
             config=dict(master=master,seconds=s.seconds,pattern=s.pattern,targets=targets)
-            if s.engine=="v4":config.update(source=s.source,gain_db=s.gain_db,delay_ms=s.delay_ms)
+            if s.engine in ("v4","v5"):config.update(source=s.source,gain_db=s.gain_db,delay_ms=s.delay_ms)
             if s.matrix is not None:config["matrix"]=s.matrix
             write_json(d/"config.json",config)
             if s.receiver_log:
@@ -572,7 +602,7 @@ class Runner:
             for t,(_,interface) in zip(targets,routes):
                 check();pair=t["pair"]
                 path=d/f"capture-{pair}.pcap"
-                p=await spawn(capture_command(shutil.which("dumpcap"),interface,master,t["ip"],s.seconds,path),f"capture-{pair}.log")
+                p=await spawn(capture_command(shutil.which("dumpcap"),interface,master,t["ip"],s.seconds,path,long=s.engine=="v5"),f"capture-{pair}.log")
                 caps.append(p);self.multi_caps=caps
                 for _ in range(60):
                     check()
@@ -583,17 +613,47 @@ class Runner:
                     raise RuntimeError(pair+": capture did not start; no audio sent.")
             check()
             if any(p.returncode is not None for p in caps):raise RuntimeError("Capture stopped before playback.")
-            stage("Running shared-clock multichannel PCM")
+            stage("Running shared-clock multichannel PCM · "+str(s.seconds)+" s")
             state["sender_started"]=iso();write_json(d/"state.json",state)
-            command=[sys.executable,"-u",str(self.master_dir/("tools/master-v4.py" if s.engine=="v4" else "tools/master-v3.py")),"test","--run",
+            command=[sys.executable,"-u",str(self.master_dir/f"tools/master-{s.engine}.py"),"test","--run",
               "--root",str(self.root),"--config",str(d/"config.json"),"--report",str(d/"sender.json")]
             if input_path is not None:command += ["--input",str(input_path)]
             self.sender=await spawn(command,"sender.log")
             sender_started=True
             if self.cancel_requested:await interrupt(self.sender)
+            if s.engine=="v5":
+                # Read-only status/size samples. Never infer loss of grouping
+                # from play/idle/stop, and never issue recovery commands.
+                async def observe():
+                    observations=state["analysis"].setdefault("soak_observations",[])
+                    async def peer(t):
+                        result=await network.command(t["ip"],t["scheme"],"getStatusEx")
+                        data=result.get("data")
+                        if not isinstance(data,dict):data={}
+                        out={"pair":t["pair"],"outcome":result["outcome"],
+                             "group":str(data.get("group",""))[:32]}
+                        player=await network.command(t["ip"],t["scheme"],"getPlayerStatusEx" if t["scheme"]=="https" else "getPlayerStatus")
+                        pd=player.get("data")
+                        if isinstance(pd,dict):out["play_state"]=str(pd.get("status",""))[:32]
+                        path=d/f'capture-{t["pair"]}.pcap'
+                        out["capture_bytes"]=path.stat().st_size if path.is_file() else 0
+                        return out
+                    for _ in range(65):
+                        await asyncio.sleep(60)
+                        if self.sender.returncode is not None:return
+                        try:
+                            result=await asyncio.gather(*(peer(t) for t in targets),return_exceptions=True)
+                            observations.append({"at":iso(),"receivers":[r if isinstance(r,dict) else {"pair":t["pair"],"error":type(r).__name__} for t,r in zip(targets,result)]})
+                            write_json(d/"state.json",state)
+                        except Exception:
+                            return
+                poller=asyncio.create_task(observe())
             try:await asyncio.wait_for(self.sender.wait(),s.seconds+260)
             except asyncio.TimeoutError:
                 await interrupt(self.sender);warn("Master test timed out.")
+            if poller:
+                poller.cancel()
+                await asyncio.gather(poller,return_exceptions=True)
             state["sender_exit_code"]=self.sender.returncode
             stage("Finishing captures")
             if not self.cancel_requested:await asyncio.sleep(2)
@@ -606,16 +666,20 @@ class Runner:
             for t in report.get("routes",[]):
                 check();pair=t["pair"]
                 try:
-                    blob=syslog.read_bounded(d/f"capture-{pair}.pcap",master_wire.MAX_CAPTURE)
-                    row,ts,md=await asyncio.to_thread(multi_wire.inspect,blob,t,master,report["expected_frames"],report)
+                    if s.engine=="v5":
+                        row,ts,md=await asyncio.to_thread(long_wire.inspect,d/f"capture-{pair}.pcap",t,master,report["expected_frames"],report)
+                    else:
+                        blob=syslog.read_bounded(d/f"capture-{pair}.pcap",master_wire.MAX_CAPTURE)
+                        row,ts,md=await asyncio.to_thread(multi_wire.inspect,blob,t,master,report["expected_frames"],report)
+                        del blob
                     timings[pair]=ts;metadata[pair]=md;rows.append(row)
-                    del blob
                 except (ValueError,OSError) as exc:rows.append(dict(pair=pair,verified=False,error=str(exc)))
             matrix_matches=(s.matrix is None or (
                 report.get("settings",{}).get("matrix")==s.matrix and
                 all(t.get("matrix")==s.matrix.get(t["pair"]) for t in report.get("routes",[]))))
             state["analysis"]["routing"]={"receivers":rows,"cross_receiver_timing":multi_wire.compare(timings,metadata),
                 "matrix_matches_request":matrix_matches,
+                "timing_sampling_stride":long_wire.STRIDE if s.engine=="v5" else 1,
                 "verified":matrix_matches and len(rows)==len(targets) and all(r["verified"] for r in rows),
                 "limitations":"Exact transmitted PCM bytes; not acoustic output or DAC sync."}
             if s.receiver_log:
@@ -641,6 +705,9 @@ class Runner:
         except Exception as exc:
             state["status"]="failed";warn(str(exc)[:300] or type(exc).__name__)
         finally:
+            if poller:
+                poller.cancel()
+                await asyncio.gather(poller,return_exceptions=True)
             await interrupt(self.sender)
             await asyncio.gather(*(interrupt(p) for p in caps))
             for task in tasks:

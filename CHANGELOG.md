@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 — Bounded V5 soak and compact diagnostics
+
+- Experimental V5 generated PCM tests from 8 to 3600 s: one continuous native session, repeated 8 s fixture, 48 kHz, explicit matrix and zero delay. V4.1 remains available for external inputs.
+- Streaming classic PCAP verification hashes every PCM payload and checks all sequences, with bounded TCP reorder history. Sampled cross-peer timing, per-minute packet-availability intervals and minute read-only status samples.
+- Compact summary ZIP for all new runs; V5 retains captures and logs as individual local files, not a second giant full archive. Includes private local names/IPs.
+- No hardware soak, physical playback/sync or permanent input service verified by offline tests.
+
 ## 0.10.1 — Master V4.1 matrix and receiver diagnostics
 
 - Per-stereo-output 8-input matrix with reference, home-theater and custom presets. Default UI preset routes LFE into both front channels at 0.5 and center to both center outputs; original CLI default remains reference. Gain/delay precede the mix.

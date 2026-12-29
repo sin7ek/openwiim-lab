@@ -180,12 +180,12 @@
         <tr><th id="routeLabel-surround">SL / SR · 10</th><td><select id="multi-surround" aria-label="SL / SR · 10 receiver"><option value="">Not used</option></select></td><td><select id="multi-join-surround" aria-label="SL / SR · 10 join"><option value="modern">Modern</option><option value="legacy">Legacy</option></select></td><td><select id="multi-header-surround" aria-label="SL / SR · 10 PCM marker"><option value="divide10">4800 (48 kHz PCM)</option><option value="native">48000 (native)</option></select></td></tr>
         <tr><th id="routeLabel-height">HL / HR · 13</th><td><select id="multi-height" aria-label="HL / HR · 13 receiver"><option value="">Not used</option></select></td><td><select id="multi-join-height" aria-label="HL / HR · 13 join"><option value="modern">Modern</option><option value="legacy">Legacy</option></select></td><td><select id="multi-header-height" aria-label="HL / HR · 13 PCM marker"><option value="divide10">4800 (48 kHz PCM)</option><option value="native">48000 (native)</option></select></td></tr>
       </tbody></table></div>
-      <div class="toolbar"><label>Duration<select id="multiSeconds"><option value="8">8 s</option><option value="16" selected>16 s</option><option value="32">32 s</option><option value="64">64 s</option><option value="120">120 s</option></select></label>
+      <div class="toolbar"><label>Duration<select id="multiSeconds"><option value="8">8 s</option><option value="16" selected>16 s</option><option value="32">32 s</option><option value="64">64 s</option><option value="120">120 s</option><option value="600">10 min</option><option value="1800">30 min</option><option value="3600">60 min</option></select></label>
         <label>Pattern<select id="multiPattern"><option value="sequence">Sequential channel IDs (1 s each)</option><option value="continuous">Continuous separate tones</option></select></label>
         <label class="check"><input id="multiLogs" type="checkbox" checked>Collect receiver syslogs</label>
       </div>
       <div class="toolbar">
-        <label>Engine<select id="multiEngine"><option value="v4">V4 · input + DSP</option><option value="v3">V3 · reference</option></select></label>
+        <label>Engine<select id="multiEngine"><option value="v4">V4 · input + DSP</option><option value="v5">V5 · long PCM soak</option><option value="v3">V3 · reference</option></select></label>
         <label>Input<select id="multiSource"><option value="test">Diagnostic tones</option><option value="raw">Local 8-channel raw PCM</option><option value="media">Local WAV / FLAC</option><option value="live">Live PCM FIFO</option></select></label>
         <label id="multiInputLabel" hidden>Filename / FIFO<input id="multiInputName" placeholder="live.pcm" maxlength="128"></label>
       </div>
@@ -219,7 +219,7 @@
     </form>
   </div>
   <div class="panel">
-    <div class="section-title"><h2>Test run</h2><button id="audioBundle">Download evidence ZIP</button></div>
+    <div class="section-title"><h2>Test run</h2><div class="inline"><button id="audioSummary">Download compact ZIP</button><button id="audioBundle">Download evidence ZIP</button></div></div>
     <div class="toolbar"><label>Saved run<select id="audioRunSelect"></select></label><span id="audioRunStatus" role="status" class="subtle">No run selected.</span></div>
     <div id="audioWarnings" class="group-warnings"></div>
     <div id="audioMetrics" class="table-wrap"></div>
