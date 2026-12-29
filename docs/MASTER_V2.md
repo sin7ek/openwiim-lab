@@ -613,3 +613,39 @@ A source clock different from the WMRM clock may eventually cause
 backpressure or shortage. No ASRC, continuous recovery, indefinite
 session, or acoustic synchronization is provided. Host tests do not
 validate MIPS guest ABI or real receiver playback.
+
+### V7.0 — live latency pilot (experimental, bounded)
+
+V6's two-minute external FIFO run passed full payload verification on four
+receivers and had no logged receiver underruns or virtual sender starvation.
+V7 deliberately preserves the same PCM carrier, native clock, routing matrix,
+8192-frame native virtual queue and 8-second bounded ring.
+
+- Choose 8/16/32/64 blocks of 1024 frames as the input prebuffer (171/341/683/1365
+  ms nominal). These are input lead targets, **not** end-to-end delay. Start with
+  32 for comparison, then 16 and 8. Check all hashes, virtual queue, source and
+  receiver diagnostics. Revert to 32 or 64 if starvation occurs.
+- Live backends: external FIFO (unchanged); independent automatically paced
+  diagnostic subprocess; explicit ALSA PCM (arecord, fatal XRUN); explicit
+  PipeWire target (pw-cat). The last two must provide/route 8-channel S16LE
+  PCM at 48 kHz in FL FR C LFE SL SR HL HR order. PipeWire requests the
+  FL FR FC LFE SL SR TFL TFR map; an audio graph may remix/resample; verify
+  the actual channel mapping and level. No implicit default capture device.
+- Host timing report: complete-block read rate, residuals, max read gap,
+  min fastest/slowest accepted-TCP lead and sampled series. Timing includes
+  buffering, producer backpressure and scheduling, not oscillator drift or DAC
+  timing. A zero lead is not necessarily a receiver underrun.
+- All runs still have a fixed 8–3600 s duration. Explicit stop or source/peer
+  failure is fail-closed, not a seamless reconnection or silent sample fill.
+  No ASRC, automatic clock servo, physical capture latency, indefinite
+  rollover or hybrid receiver backend is enabled.
+- Do not use the test tones at high volume. Physical speaker sync requires
+  a separate acoustic measurement.
+
+In the Lab 0.13+ UI use V7, Live PCM, Automatic paced diagnostic, duration
+120s, 32 blocks, then 16 and 8. No terminal writer needed. For a CLI plan:
+set `source: live`, `live_backend: fixture`, `prebuffer_blocks: 32` in the
+normal multichannel JSON and run `python3 tools/master-v7.py plan --config config.json`.
+For external FIFO use `live_backend: fifo` and `--input /path/to/fifo`.
+For hardware input select `alsa` or `pipewire` and set `capture_target`;
+the child only starts after verified group setup and shuts down with the run.
