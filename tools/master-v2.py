@@ -271,6 +271,14 @@ def legacy_api(ip, command):
         conn.close()
 
 
+def join_result(response):
+    """Record bounded local API evidence; do not broaden the accepted ACK."""
+    return {"join_ack_ok": response.strip().lower() == "ok",
+            "join_response": response[:512],
+            "join_response_truncated": len(response) > 512,
+            "join_response_chars": len(response)}
+
+
 def preflight(base, ip, name, player_command="getPlayerStatusEx"):
     """Allow a stopped player or an explicitly empty 'none' state.
     Never accept playing, paused, loading, unknown or grouped devices."""
@@ -430,9 +438,13 @@ def run(args, work, result):
         if proc.poll() is not None:
             raise RuntimeError("Master stopped before join")
         joined = True  # even if response times out, a join may have occurred
+        result["join_attempted"] = True
         response = base.api(args.receiver, f"ConnectMasterAp:JoinGroupMaster:eth{args.master}:wifi0.0.0.0")
-        result["join_ack_ok"] = response.strip().lower() == "ok"
+        result.update(join_result(response))
         print("JOIN acknowledged:", result["join_ack_ok"], flush=True)
+        # JSON encoding keeps newline/control characters from masquerading as log events.
+        print("JOIN response (local, max 512 chars):", json.dumps(result["join_response"], ensure_ascii=True),
+              "[truncated]" if result["join_response_truncated"] else "", flush=True)
         if not result["join_ack_ok"]:
             raise RuntimeError("Device did not acknowledge join with OK; check group manually")
         rc = proc.wait(timeout=args.seconds + 50)
