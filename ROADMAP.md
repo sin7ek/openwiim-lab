@@ -1,5 +1,15 @@
 # Roadmap
 
+## OpenSurround Cinema — experimental PCM ingress (2026-12-30)
+
+- [x] Isolated raw PCM TCP client/fixture, explicit slot mapping, bounded queue, silence on loss/rebuffer, diagnostic JSON and opt-in shared-phase queue correction. Eleven isolated tests pass; no physical validation.
+- [x] Document modular eARC hardware options: VIM3L reference, dedicated receiver + Pi 5/CM5 or i.MX8M Plus, and XMOS USB bridge.
+- [ ] Verify NUC Pulse path and real six-channel eARC source; compare timing with and without correction and capture physical output.
+- [ ] Plex HTPC decode and AV-sync test; ALSA/UAC2 and framed/Rust transport; safe source-selection UI and CEC handback.
+- [ ] Preserve multichannel layout and 24-bit precision through a new pipeline; dedicated bass management, measurement and later native object rendering research.
+
+See [PCM ingress](docs/PCM_INGRESS.md) and [eARC hardware](docs/EARC_HARDWARE.md).
+
 ## Current priority — 2026-12-29
 
 - [x] V6: 120 s four-peer live FIFO transport with exact PCM hashes and shared candidate timestamps.
