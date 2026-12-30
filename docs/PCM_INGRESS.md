@@ -31,7 +31,10 @@ Input defaults to a 40 ms prebuffer, 200 ms bounded queue and 10 ms output
 blocks. Overflow discards stale frames instead of accumulating latency;
 underrun/connection loss produces silence and waits for prebuffer again.
 The report quantifies discontinuities; reconnection is not gapless.
-A scheduler stall does not trigger a catch-up burst. An optional shared-phase
+A scheduler stall keeps the original absolute timeline. Up to two overdue
+blocks may be processed promptly; a longer stall counts skipped slots,
+clears stale queued PCM, and requires a fresh prebuffer. A recovered late
+block is not a clean deadline. An optional shared-phase
 linear interpolation servo adjusts consumption up to ±500 ppm based on
 smoothed queue occupancy. It is off by default, is not a high-quality ASRC
 or an acoustic sync measurement, and must be compared against no correction.
@@ -68,10 +71,38 @@ The report path must not exist. During the run, aggregate counters print to
 stderr every five seconds. At exit, JSON includes rendered and consumed frames,
 startup/total/post-start silence, queue size/max, overflow/underrun, discarded
 frames (including the normal final queue flush), connection events, pacing
-and correction metrics. A passing run requires observed input, only one
-connection, no unexpected disconnect or post-start silence, no underruns,
-overruns, incomplete bytes from a broken connection or large scheduler
-stalls. It is a digital test, not a physical audio verification.
+and correction metrics. The new report distinguishes runtime discards from
+a normal shutdown flush, and reports total scheduled/output frames, skipped
+and recovered deadline slots and processing wall/CPU time. A continuity pass
+requires exact scheduled output frames (including startup silence), observed
+input, one connection, no unexpected disconnect, post-start silence,
+underrun/overrun, runtime discard, incomplete byte or missed block. The
+historical strict `pass` additionally requires no late blocks; a clean
+`continuity_pass` does not mean end-to-end playback was uninterrupted.
+The pacing/PCM engine is measured only locally, not at a speaker.
+
+## NUC loaded-run pacing fix (2026-12-30)
+
+The owner's 30-second adaptive loopback during an ongoing other experiment
+received 1,440,960 frames but rendered 1,224,480 plus 2,400 initial silent
+frames, with 422 overruns and 370 late blocks. The old scheduler reset its
+next deadline after a delay >10 ms, reducing effective output throughput.
+The queue servo hit its ±500 ppm limit; the roughly 15% deficit is not a small
+audio clock mismatch. CPU contention versus processing cost was not yet
+isolated. The revised path preserves the sample-slot timeline and fuses
+channel mapping, gain and optional interpolation. `--engine auto` uses NumPy
+if importable, else the dependency-free standard library implementation;
+`--engine stdlib` / `--engine numpy` select explicitly. The vectorized
+path retains the reference S16 rounding and a shared fractional phase.
+No packages are installed by the tool. Repeat the test on the NUC both
+during and after the other experiment, with correction off and adaptive,
+and the same 40/200 ms buffer. Keep receiver playback disabled. Compare
+`avg_process_cpu_ms`, `max_process_wall_ms`, `max_late_ms`,
+`missed_blocks`, `catchup_blocks`, `runtime_discarded_frames` and
+`continuity_pass` instead of treating 500 ppm saturation as measured drift.
+The queue-occupancy servo is still experimental; if stable with correction
+off, do not enable it without an actual long-duration source-clock test.
+
 
 ## Pulse integration (after the ongoing soak and with no TV use)
 
