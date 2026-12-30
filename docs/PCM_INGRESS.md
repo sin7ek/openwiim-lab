@@ -103,6 +103,67 @@ and the same 40/200 ms buffer. Keep receiver playback disabled. Compare
 The queue-occupancy servo is still experimental; if stable with correction
 off, do not enable it without an actual long-duration source-clock test.
 
+### NUC A/B confirmation (2026-12-30)
+
+The owner supplied two 30 s, 48 kHz, six-to-eight-channel, NumPy loopback
+reports (discard destination, 40/200 ms input buffers). Both processed all
+3,000 scheduled blocks and produced exactly 1,440,000 output frames
+including startup silence (40 ms off; 50 ms adaptive). Both reported zero
+underruns, overruns, runtime discards, post-start silent frames, missed,
+late or catch-up blocks. Maximum queue occupancy was 50 ms. Shutdown
+flushed 2,400 queued frames in each run, not runtime losses. Average
+per-block processing CPU time was 0.258 ms off / 0.597 ms adaptive (about
+2.6% / 6.0% of one core's 10 ms budget, excluding other work); maximum
+scheduler lateness was 5.053 / 6.498 ms. The adaptive peak was 19.257 ppm.
+This confirms local timeline/queue continuity, not real independent clock
+correction, bit-perfect payloads, physical playout or A/V latency.
+Whether the other soak was still running during this comparison is not
+independently verified.
+
+### Independent source-clock and jitter experiment
+
+The loopback fixture now supports a deliberate source-rate offset
+(`--clock-ppm`, faster positive, slower negative) and deterministic
+delivery jitter (`--jitter-ms` delays every 17th block). The fixture still
+binds localhost only and never plays to a real device. Five-minute virtual
+tests at ±250 ppm, 6 ms jitter, and 40/80 ms queues demonstrate the expected
+over/underrun with correction disabled and uninterrupted queue operation
+with adaptive correction. The virtual test exercises buffer/servo logic,
+not wall-clock scheduling; a 5 s actual loopback smoke test also passed.
+
+Run each polarity with both modes (4 x 300 s plus setup):
+
+```bash
+mkdir -p ~/ingress-clock-results
+for PPM in -250 250; do
+  for MODE in off adaptive; do
+    python3 -m openwiim_lab.pcm_ingress fixture \
+      --port 4011 --seconds 320 --clock-ppm "$PPM" --jitter-ms 6 &
+    PID=$!
+    sleep 1
+    if kill -0 "$PID" 2>/dev/null; then
+      python3 -m openwiim_lab.pcm_ingress tcp \
+        --host 127.0.0.1 --port 4011 --seconds 300 \
+        --prebuffer-ms 40 --max-buffer-ms 80 --engine auto \
+        --clock-correction "$MODE" \
+        --report "$HOME/ingress-clock-results/${PPM}ppm-${MODE}-$(date +%s).json" || true
+    fi
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+  done
+done
+```
+
+With ±250 ppm the source gains or loses 3,600 frames (75 ms) over 300 s.
+An 80 ms cap with 40 ms startup intentionally challenges the uncorrected
+queue. Do not treat a failed off run as an application crash. Compare
+`mean_active_correction_ppm`, `effective_consumption_ppm` (consumed vs
+rendered frames), the active pre-consumption `render_queue_*_frames`
+range and last sample, `runtime_discarded_frames`, underruns/overruns and
+continuity. The signed active correction survives shutdown in the report;
+the instantaneous `correction_ppm` resets on disconnect. A real separate
+hardware source and actual render latency are still untested.
+
 
 ## Pulse integration (after the ongoing soak and with no TV use)
 
