@@ -94,6 +94,47 @@ class IngressTests(unittest.TestCase):
         out = m.interpolate(frames,("FL","FR"),0.5,1.0)
         self.assertTrue(all(x == -y for x,y in struct.iter_unpack("<2h",out)))
 
+    def test_fixture_clock_and_jitter_schedule(self):
+        self.assertAlmostEqual(m.fixture_offset_s(100000,250),1000/1.00025)
+        self.assertGreater(m.fixture_offset_s(100000,-250),1000)
+        self.assertAlmostEqual(m.fixture_offset_s(16,250,6)-m.fixture_offset_s(16,250),.006)
+        times = [m.fixture_offset_s(i,1000,8) for i in range(100)]
+        self.assertTrue(all(b>a for a,b in zip(times,times[1:])))
+
+    def test_simulated_independent_source_clock(self):
+        # Virtual 5-minute run, no wall-clock sleeps. Exercise the real
+        # buffer/phase servo; bypass PCM math already covered separately.
+        class NoopProcessor:
+            gain_db = 0
+            def process(self, raw, phase, ratio):
+                return b""
+
+        for ppm in (-250,250):
+            for mode in ("off","adaptive"):
+                with self.subTest(ppm=ppm,mode=mode):
+                    b = m.Buffer(("FL","FR"),40,80,mode)
+                    b.processor = NoopProcessor()
+                    b.connect()
+                    block = bytes(m.BLOCK*4)
+                    source_slot = 0
+                    for slot in range(30000):
+                        while m.fixture_offset_s(source_slot,ppm,6) <= slot*.01:
+                            b.feed(block)
+                            source_slot += 1
+                        b.take(0)
+                    s = b.snapshot()
+                    if mode == "off":
+                        self.assertGreater(s["overruns"]+s["underruns"],0)
+                    else:
+                        self.assertEqual(s["overruns"]+s["underruns"],0)
+                        self.assertEqual(s["post_start_silent_frames"],0)
+                        self.assertEqual(s["discarded_frames"],0)
+                        self.assertEqual(s["prebuffer_starts"],1)
+                        mean = s["active_correction_ppm_sum"]/s["active_blocks"]
+                        self.assertGreater(mean*ppm,0)
+                        self.assertLess(abs(mean-ppm),100)
+                        self.assertLessEqual(s["correction_ppm_peak"],500)
+
     def test_fused_processor_matches_scalar_reference(self):
         rng = random.Random(1234)
         for roles in (("FL","FR"), self.roles,
