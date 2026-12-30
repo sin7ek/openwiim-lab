@@ -1,14 +1,16 @@
 # Roadmap
 
-## Current priority — 2026-12-29
+## Current priority — 2026-12-30
 
 - [x] V6: 120 s four-peer live FIFO transport with exact PCM hashes and shared candidate timestamps.
 - [x] V7.1: independent input and virtual renderer buffer controls; short hardware sweeps.
 - [x] V7.2: 120 s live stereo-to-pair rotation; owner reports no perceived gaps.
 - [x] V7.2: 120 s individual-channel rotation, 119 handoffs, 4/4 exact wire payloads, zero virtual starvation and sender stamp glitches. Acoustic alignment remains open.
 - [x] V7.3 / Lab 0.13.3: implement six-phase overnight scheduler, quiet-volume guard, eight-channel local Pulse monitor and compact aggregate evidence.
-- [ ] Validate an actual eight-channel local Pulse graph on the NUC; smoke-test the new scheduler, then run [night soak](NIGHT_SOAK.md) with the 4-block/8192-frame reference and controlled shorter-buffer comparisons.
-- [ ] Analyze long-run payload, source delivery, clock, buffer and receiver-log evidence; investigate the 337 ms record-availability outlier without equating it with acoustic latency.
+- [x] Complete six-hour fixture baseline and V7.4 four-hour split low-latency block: 24 + 16 verified full stereo streams; B required one retry, C (1/2048) starvation-free, D (1/1024) verified payload with 4 virtual empty events. See [night soak](NIGHT_SOAK.md) and [detailed results](docs/PCM_RESEARCH_RESULTS.md).
+- [ ] Repeat reference versus C using identical source conditions (two-hour block B); validate actual eight-channel Pulse graph and live source behavior, not just generated fixture.
+- [ ] Native position-discontinuity and starvation event diagnostics: monotonic timestamps, expected/observed sequence and sample, producer watermark and per-peer state; test controlled recovery without hiding missing data. Investigate load sensitivity and qualify intermediate virtual queue sizes 1536/1280.
+- [ ] Improve bounded diagnostic archive extraction and session correlation; Pro archive expanded beyond 64 MiB. Investigate observed native/source-to-TCP lead before interpreting buffer settings as a cinema latency target.
 - [ ] Add night-test scheduling and progress/aggregate comparison to the UI (currently CLI, ordinary runs visible in UI).
 - [ ] Measure inter-speaker timing and end-to-end latency with UMIK-1; calibrate individual channels and LFE/bass management.
 - [ ] True multichannel media/TV input and persistent operation with clock adaptation, clean recovery and rejoin.

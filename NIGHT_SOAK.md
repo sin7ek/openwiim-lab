@@ -123,8 +123,8 @@ Use the same four standalone receivers as above, with either:
 - `--profile low-latency-a`: four 3600-second combined-buffer configurations
   (input blocks / renderer frames): 1/4096, 2/2048, 1/2048, 1/1024.
 - `--profile low-latency-b`: two 3600-second runs (4/8192 reference and
-  candidate, default 1/4096). Choose the measured candidate with
-  `--candidate-input 1 --candidate-queue 4096`. Use the same explicit
+  candidate, default 1/4096). The completed fixture sweep supports C as the next experimental
+  candidate: `--candidate-input 1 --candidate-queue 2048`. Use the same explicit
   eight-channel local monitor for both with `--multichannel-monitor`;
   otherwise both use the same fixture.
 Each hour in these profiles is preceded by a 120-second smoke run.
@@ -147,3 +147,14 @@ The 1024-frame queue is experimental and may starve under scheduling jitter.
 The virtual queue is not the receiver's actual playback buffer. The summary
 includes sampled queue minima/maxima, per-peer record intervals including
 minute maxima, and plausible log session matches where available.
+
+## Result of the four-hour A–D block (2026-12-30)
+
+All four qualifications and all four hour configurations completed, with one
+B retry after a shared native position discontinuity. A/B2/C were starvation-free;
+D verified all PCM bytes but had 4 virtual empty events / 232 unserved frames.
+For the next independently started block compare the reference against C
+(1/2048), with the same input backend for both. See the [detailed research
+findings](docs/PCM_RESEARCH_RESULTS.md) for wire, receiver-log and timing evidence.
+The configured 64 ms sum is not end-to-end delay; actual live input and
+acoustic timing are still pending.

@@ -1,6 +1,6 @@
 # OpenWiiM Lab — project status
 
-**Latest:** V7.2 four-receiver live PCM verified (pair and individual-channel rotation); V7.3 / Lab 0.13.3 overnight scheduler implemented, hardware validation pending. See [current research results](docs/PCM_RESEARCH_RESULTS.md) and [night soak](NIGHT_SOAK.md). Entries below preserve historical experiment conclusions; later dated results supersede earlier pending status.
+**Latest (2026-12-30):** V7.4 / Lab 0.13.5 fixture baseline and split low-latency A–D hardware runs complete; 16 full verified streams in A–D, C (64 ms nominal configured buffer sum) starvation-free, D (42.7 ms) digital verification with small virtual starvation and B first attempt native position discontinuity. V7.2 audible rotation reference remains separate; actual multichannel live input and acoustic latency still unverified. See [current research results](docs/PCM_RESEARCH_RESULTS.md) and [night soak](NIGHT_SOAK.md). Entries below preserve historical experiment conclusions; later dated results supersede earlier pending status.
 
 - Independent synthetic loopback clock client: three valid replies and
   clean master exit; client close logged an error. No physical device sync
@@ -234,3 +234,18 @@ mock-DOM UI tests passed. No claims of physical receiver verification for
 V7.3, acoustic latency, automatic reconnect or WMRM 4.3 implementation.
 See [night soak](NIGHT_SOAK.md) for reproduction. Stay on the verified
 V7.2 buffer reference until a like-for-like soak supplies evidence.
+
+### V7.4 / Lab 0.13.5 — hardware fixture soak and next diagnostic milestone (2026-12-30)
+
+Six-hour baseline: all 24 full streams verified, zero virtual starvation.
+Split four-hour A–D: all 16 successful-hour streams verified; B's first
+attempt failed closed after a shared one-block position jump, retry passed.
+C (1/2048) is the smallest tested starvation-free one-hour fixture setting;
+D (1/1024) verified all PCM bytes but had four virtual empty events and 232
+unserved frames. Sampled metadata timestamp deltas remained zero. Mini log
+coverage was plausible for all four successful hours; other receivers lacked
+unique matching hour sessions, and Center archives exceeded the unzip bound.
+The configured buffer sum is not the measured end-to-end latency. The
+observed published-source-to-TCP lead is another relevant metric to study.
+See [consolidated research](docs/PCM_RESEARCH_RESULTS.md) for measurements and
+limitations. No software default changed or raw evidence published.
