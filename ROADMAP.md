@@ -2,9 +2,11 @@
 
 ## OpenSurround Cinema — experimental PCM ingress (2026-12-30)
 
-- [x] Isolated raw PCM TCP client/fixture, explicit slot mapping, bounded queue, silence on loss/rebuffer, diagnostic JSON and opt-in shared-phase queue correction. Fourteen isolated tests pass; no physical validation.
+- [x] Isolated raw PCM TCP client/fixture, explicit slot mapping, bounded queue, silence on loss/rebuffer, diagnostic JSON and opt-in shared-phase queue correction. Sixteen isolated tests pass; no physical validation.
 - [x] Correct accumulating pacing loss exposed by the loaded NUC; absolute slots, bounded catch-up, explicit misses and optional vectorized PCM. Revised local 10 s stdlib and 30 s NumPy adaptive loopbacks pass.
-- [ ] Repeat loaded and unloaded NUC 30 s off/adaptive comparisons; confirm output sample counts and deadline/process timing.
+- [x] NUC 30 s off/adaptive A/B: both exact output timeline, zero runtime discards/underruns/overruns/late blocks (discard output); workload not independently measured.
+- [x] Add source-clock offset and deterministic jitter fixture, signed active correction telemetry, and five-minute virtual drift tests (±250 ppm). A short actual loopback smoke test passes.
+- [ ] NUC long-duration ±250 ppm A/B with jitter; repeat under idle and representative load before choosing adaptive correction defaults.
 - [x] Document modular eARC hardware options: VIM3L reference, dedicated receiver + Pi 5/CM5 or i.MX8M Plus, and XMOS USB bridge.
 - [ ] Verify NUC Pulse path and real six-channel eARC source; compare timing with and without correction and capture physical output.
 - [ ] Plex HTPC decode and AV-sync test; ALSA/UAC2 and framed/Rust transport; safe source-selection UI and CEC handback.
