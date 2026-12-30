@@ -276,6 +276,25 @@ class MatrixAndRetryTests(unittest.IsolatedAsyncioTestCase):
             fetch.assert_not_awaited()
             self.assertIsNone(raw);self.assertIsNone(decoded)
 
+    async def test_temporary_identity_unavailable_retries_safely(self):
+        with patch.object(a,"retry_wait",AsyncMock()),patch.object(a,"fresh_request",AsyncMock()),patch.object(
+                network,"identify",AsyncMock(side_effect=[D,None,D])),patch.object(
+                syslog,"fetch_archive",AsyncMock(return_value=LOG)) as fetch:
+            r,raw,_=await a.collect_log(D,Path("/unused"),"2026-12-29T01:02:03+01:00")
+            self.assertEqual([x["outcome"] for x in r["attempts"]],["identity_unavailable","decoded"])
+            self.assertEqual(raw,LOG)
+            fetch.assert_awaited_once()
+
+    async def test_multichannel_log_session_association(self):
+        from datetime import datetime
+        start=datetime.now().astimezone().replace(month=12,day=30,hour=1,minute=0,second=0,microsecond=0)
+        d={"status":"decoded","freshness":{"archive_unchanged":False},"receiver":{"sessions":[
+            {"start":"12-30 01:00:18.000","end":"12-30 02:00:20.000","closed":True,"packet_rate":4800,"underruns":0}]}}
+        result=a.associate_multi_session(d,start.isoformat(),3600,4800)
+        self.assertEqual(result["status"],"timestamp_duration_plausible")
+        self.assertEqual(result["duration_seconds"],3602)
+        self.assertEqual(a.associate_multi_session(d,start.isoformat(),120,4800)["status"],"unverified")
+
     async def test_refetch_keeps_original_and_updates_bundle(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);runner=a.Runner(p/"runs",p/"mask",True,p,p)

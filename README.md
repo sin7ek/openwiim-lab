@@ -1,6 +1,6 @@
 # OpenWiiM Lab
 
-Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.4** is a hardware-testing preview with active topology and live grouping research.
+Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.5** is a hardware-testing preview with active topology and live grouping research.
 
 ## Current milestone — four-receiver live PCM (2026-12-29)
 
@@ -12,9 +12,8 @@ The owner reported gapless-sounding receiver-pair handoffs. Individual-channel
 rotation recorded 119 handoffs with zero virtual starvation and sender stamp
 glitches. Acoustic latency/synchrony and true 5.1.2 playback remain unmeasured.
 
-**V7.3 / Lab 0.13.4:** six-phase overnight buffer sweep and explicit local
-eight-channel Pulse monitor are implemented, with two bounded retries per failed phase; their long-run hardware
-validation is pending. The existing V7.2 configuration is the reference.
+**V7.3 / Lab 0.13.5:** six-phase overnight buffer sweep and explicit local
+eight-channel Pulse monitor are implemented. The six-run fixture soak completed on owner hardware, six first-attempt passes, 24 verified stereo PCM streams, zero virtual starvation and three local stamp-glitch lines. Low Latency Soak splits the next investigation into four- and two-hour blocks; new combined buffers and live multichannel input need hardware validation.
 
 - [Research findings and measured results](docs/PCM_RESEARCH_RESULTS.md)
 - [Project status and previous experiments](PROJECT_STATUS.md)
@@ -780,6 +779,6 @@ contain the audible source; only share the compact summary ZIP (no raw
 capture payloads). The summary verifies emitted payload bytes, frame count
 and source rotation order. It does not measure acoustic synchrony.
 
-## Overnight buffer sweep (V7.3 / Lab 0.13.4)
+## Overnight buffer sweep (V7.3 / Lab 0.13.5)
 
 See [Night soak](NIGHT_SOAK.md) for a six-hour multi-run benchmark, quiet volume limit, automatic retries, simultaneous local PCM inputs, and a compact combined report.

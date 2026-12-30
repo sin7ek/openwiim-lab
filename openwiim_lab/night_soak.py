@@ -1,6 +1,7 @@
-"""Six bounded V7 runs through the local Lab API; dry-run unless --run."""
+"""Bounded V7 buffer sweeps through the local Lab API; dry-run unless --run."""
 import argparse
 import csv
+from datetime import datetime
 import getpass
 import json
 import os
@@ -19,20 +20,31 @@ from . import audio_tests, pcm_matrix
 STEPS = (("reference",4,8192),("multi-reference",4,8192),
          ("input-2",2,8192),("input-1",1,8192),
          ("renderer-4096",4,4096),("reference-repeat",4,8192))
+LOW_LATENCY_A=(("a-input1-q4096",1,4096),("b-input2-q2048",2,2048),
+               ("c-input1-q2048",1,2048),("d-input1-q1024",1,1024))
+PROFILES=("night","low-latency-a","low-latency-b")
 ROLES=("front","center-sub","surround","height")
 TERMINAL={"completed","failed","cancelled","interrupted"}
 MAX_VOLUME=5
 
 
-def plan(ips,seconds=3600,radio_monitor=None,multichannel_monitor=None,steps=6):
-    if not 1<=steps<=6:raise ValueError("Choose 1–6 steps")
+def plan(ips,seconds=3600,radio_monitor=None,multichannel_monitor=None,steps=None,
+         profile="night",candidate_input=1,candidate_queue=4096):
+    if profile not in PROFILES:raise ValueError("Unknown soak profile")
+    if candidate_input not in (1,2,4) or candidate_queue not in (1024,2048,4096,8192):
+        raise ValueError("Invalid candidate buffers")
+    schedule=STEPS if profile=="night" else LOW_LATENCY_A if profile=="low-latency-a" else (
+        ("e-reference",4,8192),("f-candidate",candidate_input,candidate_queue))
+    if steps is None:steps=len(schedule)
+    if not 1<=steps<=len(schedule):raise ValueError(f"Choose 1–{len(schedule)} steps for {profile}")
+    if radio_monitor and profile!="night":raise ValueError("Use multichannel monitor for comparable low-latency phases")
     matrix=pcm_matrix.preset("theater")
     # Keep C only on L, as in the successful individual-rotation reference.
     matrix["center-sub"][1]=[0]*8
     targets=[dict(ip=ip,pair=pair,join_mode="modern",header="divide10") for ip,pair in zip(ips,ROLES)]
     if len(ips)!=4:raise ValueError("Four distinct receivers required")
     result=[]
-    for i,(label,blocks,queue) in enumerate(STEPS[:steps]):
+    for i,(label,blocks,queue) in enumerate(schedule[:steps]):
         # A known stereo reference is optional. Same eight-channel source for all other comparisons.
         rotate=i==0 and radio_monitor is not None
         m=pcm_matrix.validate(matrix)
@@ -48,8 +60,15 @@ def plan(ips,seconds=3600,radio_monitor=None,multichannel_monitor=None,steps=6):
             live_backend=backend,capture_target=monitor,rotation_mode="channels" if rotate else "off",
             rotation_seconds=1,prebuffer_blocks=blocks,native_queue_frames=queue,
             matrix=m,gain_db=[gain]*8,delay_ms=[0]*8)
-        result.append(dict(label=label,request=cfg.model_dump(),source_level_note=
-            "-18 dB source trim" if monitor else "diagnostic peak <= -18 dBFS before matrix"))
+        item=dict(label=label,request=cfg.model_dump(),source_level_note=
+            "-18 dB source trim" if monitor else "diagnostic peak <= -18 dBFS before matrix")
+        if profile!="night" and seconds>120:
+            # Small preliminary run: keep all evidence, but only proceed to
+            # the hour if sender, wire and virtual queues pass the smoke.
+            smoke=label+"-smoke"
+            result.append(dict(item,label=smoke,request=dict(item["request"],seconds=120),kind="smoke"))
+            item.update(kind="soak",requires=smoke)
+        result.append(item)
     return result
 
 
@@ -73,13 +92,20 @@ def write_json(path,value):
 
 def summarize(row,label):
     a=row.get("analysis") or {};s=a.get("sender") or {};r=a.get("routing") or {}
-    q=(s.get("virtual_queue_samples") or [{}])[-1];d=s.get("live_delivery") or {}
+    samples=s.get("virtual_queue_samples") or []
+    q=(samples or [{}])[-1];d=s.get("live_delivery") or {}
+    queued=[x["queued"] for x in samples if type(x.get("queued")) is int]
     peers=r.get("receivers") or []
     return dict(label=label,id=row["id"],status=row["status"],settings=row.get("settings"),
         sender_pass=s.get("sender_pass"),wire_verified=r.get("verified"),
         peers=[dict(pair=p.get("pair"),verified=p.get("verified"),frames=p.get("frames"),
-                    interval_ms=p.get("record_interval_ms")) for p in peers],
+                    interval_ms=p.get("record_interval_ms"),minute_intervals=p.get("minute_record_interval_ms"),
+                    tcp=p.get("tcp"),zero_receive_window_packets=p.get("zero_receive_window_packets")) for p in peers],
         virtual_empty_events=q.get("empty_events"),virtual_unserved_frames=q.get("unserved_frames"),
+        sampled_queue_min_frames=min(queued) if queued else None,sampled_queue_max_frames=max(queued) if queued else None,
+        max_peer_record_interval_ms=max((p.get("record_interval_ms",{}).get("max",0) or 0
+            for p in peers if p.get("record_interval_ms")),default=None),
+        live_delivery={k:v for k,v in d.items() if k!="samples"},
         local_clock_glitches=s.get("sender_local_stamp_glitches"),max_read_gap_ms=d.get("max_read_gap_ms"),
         max_poll_ns=q.get("max_poll_ns"),ring=s.get("ring"),cross_receiver_timing=r.get("cross_receiver_timing"),
         receiver_logs=a.get("receiver_logs"),warnings=row.get("warnings",[]),
@@ -87,10 +113,11 @@ def summarize(row,label):
 
 
 def write_comparison(out,results):
-    fields=("phase","attempt","label","id","status","prebuffer_blocks","native_queue_frames","live_backend",
+    fields=("phase","attempt","label","kind","id","status","prebuffer_blocks","native_queue_frames","live_backend",
             "sender_pass","wire_verified","virtual_empty_events","virtual_unserved_frames",
-            "local_clock_glitches","max_read_gap_ms","max_poll_ns","ring_backpressure_events",
-            "all_peers_verified","zero_virtual_starvation")
+            "local_clock_glitches","max_read_gap_ms","max_poll_ns","sampled_queue_min_frames","sampled_queue_max_frames",
+            "max_peer_record_interval_ms","ring_backpressure_events",
+            "all_peers_verified","zero_virtual_starvation","smoke_pass")
     tmp=out/"comparison.tmp"
     with tmp.open("w",newline="") as f:
         writer=csv.DictWriter(f,fieldnames=fields);writer.writeheader()
@@ -144,12 +171,32 @@ def safety_stop(row):
         "must be standalone","active followers","ungroup first"))
 
 
-def run(lab,phases,out,lower=False,retries=2):
+def smoke_pass(summary):
+    return (summary["status"]=="completed" and summary["sender_pass"] is True
+            and summary["wire_verified"] is True and len(summary["peers"])==4
+            and all(p["verified"] is True for p in summary["peers"])
+            and summary["virtual_empty_events"]==0 and summary["virtual_unserved_frames"]==0)
+
+
+def finish_timestamp(value):
+    """Same-day local wall time; do not silently schedule for tomorrow."""
+    try:hour,minute=map(int,value.split(":"))
+    except (ValueError,TypeError):raise argparse.ArgumentTypeError("Use HH:MM (local time)")
+    if not 0<=hour<24 or not 0<=minute<60:raise argparse.ArgumentTypeError("Use HH:MM (local time)")
+    now=datetime.now().astimezone()
+    when=now.replace(hour=hour,minute=minute,second=0,microsecond=0).timestamp()
+    if when<=time.time():raise argparse.ArgumentTypeError("Finish time must still be ahead today.")
+    return when
+
+
+def run(lab,phases,out,lower=False,retries=2,finish_by=None):
     if not phases or type(retries) is not int or not 0<=retries<=2:
         raise ValueError("Choose at least one phase and 0–2 retries.")
     info=lab.call("audio-tests/info")
     for capability in ("enabled","v7_available","latency_sweep_available","soak_volume_limit_available","capture_tool_available","rootfs_available"):
         if not info.get(capability):raise RuntimeError(f"Lab capability missing: {capability}")
+    if any(p["request"]["native_queue_frames"]==1024 for p in phases) and not info.get("queue_1024_available"):
+        raise RuntimeError("Update the Master checkout for 1024-frame queues.")
     if any(p["request"]["live_backend"]=="pulse-multichannel" for p in phases) and not info.get("pulse_multichannel_available"):
         raise RuntimeError("Update Master and Lab for eight-channel Pulse capture.")
     if any(p["request"]["live_backend"]=="pulse-monitor" for p in phases) and not info.get("pulse_monitor_available"):
@@ -163,12 +210,22 @@ def run(lab,phases,out,lower=False,retries=2):
     results=[];active=None
     outcomes=[dict(phase=i,label=p["label"],status="pending",attempts=0) for i,p in enumerate(phases,1)]
     write_json(out/"plan.json",phases)
-    write_json(out/"retry-policy.json",{"retries":retries,"reserve_future_phases":True,"headroom_bytes":headroom})
+    write_json(out/"retry-policy.json",{"retries":retries,"reserve_future_phases":True,"headroom_bytes":headroom,"finish_by":finish_by})
     write_json(out/"phase-results.json",outcomes)
     try:
         for i,p in enumerate(phases,1):
             req=p["request"];outcome=outcomes[i-1]
+            if p.get("requires") and not any(o["label"]==p["requires"] and o["status"]=="completed" for o in outcomes):
+                outcome.update(status="skipped",reason="smoke_not_passed")
+                write_json(out/"phase-results.json",outcomes)
+                continue
             for attempt in range(1,retries+2):
+                # Allow roughly 8 minutes for observed join/analysis/cleanup overhead.
+                # This is a conservative planning estimate, not a hard real-time guarantee.
+                if finish_by is not None and time.time()+req["seconds"]+480>finish_by:
+                    outcome.update(status="skipped" if attempt==1 else "failed",reason="finish_by_budget")
+                    print(f"Step {i}: not enough time before requested finish; leaving receivers free.",flush=True)
+                    break
                 # Reserve enough capture space for every remaining first attempt.
                 required=headroom+sum(budgets[i-1:])
                 if shutil.disk_usage(dest).free<required:
@@ -177,6 +234,10 @@ def run(lab,phases,out,lower=False,retries=2):
                     print(f"Step {i}: retry skipped to preserve capture space for later phases.",flush=True)
                     break
                 ready(lab,req["targets"],lower=lower and i==1 and attempt==1)
+                if finish_by is not None and time.time()+req["seconds"]+480>finish_by:
+                    outcome.update(status="skipped" if attempt==1 else "failed",reason="finish_by_budget")
+                    print(f"Step {i}: finish budget exhausted during preflight.",flush=True)
+                    break
                 outcome.update(status="running",attempts=attempt)
                 write_json(out/"phase-results.json",outcomes)
                 print(f"Step {i}/{len(phases)} attempt {attempt}/{retries+1}: {p['label']} · {req['prebuffer_blocks']} blocks · {req['native_queue_frames']} frames",flush=True)
@@ -189,11 +250,14 @@ def run(lab,phases,out,lower=False,retries=2):
                 while True:
                     row=lab.call("audio-tests/runs/"+active)
                     if row["status"] in TERMINAL and "summary.zip" in row.get("files",[]):break
+                    if finish_by is not None and time.time()>=finish_by:
+                        raise RuntimeError("Requested wall-clock finish reached; stopping active run.")
                     if row["status"]=="interrupted" or time.monotonic()>deadline:
                         raise RuntimeError("Run interrupted, timed out, or summary missing")
                     time.sleep(10)
                 summary=summarize(row,p["label"])
-                summary.update(phase=i,attempt=attempt)
+                summary.update(phase=i,attempt=attempt,kind=p.get("kind","soak"))
+                if p.get("kind")=="smoke":summary["smoke_pass"]=smoke_pass(summary)
                 results.append(summary);write_json(out/"results.json",results);write_comparison(out,results)
                 # Retain every attempt. Raw evidence always stays in the Lab.
                 source=dest/"audio-tests"/active/"summary.zip"
@@ -204,7 +268,7 @@ def run(lab,phases,out,lower=False,retries=2):
                 if safety_stop(row):
                     outcome.update(status="aborted",reason="safety_or_manual_stop")
                     raise RuntimeError("Safety stop or interrupted/cancelled run; stopping sweep. Inspect evidence.")
-                if row["status"]=="completed":
+                if row["status"]=="completed" and (p.get("kind")!="smoke" or summary["smoke_pass"]):
                     outcome.update(status="completed")
                     break
                 outcome.update(status="failed",reason="attempts_exhausted" if attempt==retries+1 else "retry_pending")
@@ -235,7 +299,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for role in ROLES:parser.add_argument("--"+("center" if role=="center-sub" else role),required=True)
     parser.add_argument("--seconds",type=int,default=3600,help="Seconds per step; 120 for smoke test")
-    parser.add_argument("--steps",type=int,choices=range(1,7),default=6)
+    parser.add_argument("--profile",choices=PROFILES,default="night")
+    parser.add_argument("--steps",type=int,choices=range(1,7),help="Configurations in selected profile (default all)")
+    parser.add_argument("--candidate-input",type=int,choices=(1,2,4),default=1,help="Part B candidate input blocks")
+    parser.add_argument("--candidate-queue",type=int,choices=(1024,2048,4096,8192),default=4096,help="Part B candidate virtual queue frames")
+    parser.add_argument("--finish-by",type=finish_timestamp,help="Same-day local HH:MM: reserve 8 minutes overhead before starting a run; stop active run at deadline")
     parser.add_argument("--retries",type=int,choices=range(3),default=2,help="Retries after failed phase (default 2; safety stops are not retried)")
     parser.add_argument("--radio-monitor",help="Optional stereo monitor for first step")
     parser.add_argument("--multichannel-monitor",help="Optional explicit eight-channel monitor for other steps")
@@ -243,7 +311,7 @@ def main():
     parser.add_argument("--lower-volume",action="store_true",help="Lower receivers above 5%% before first attempt only; never raise or restore")
     parser.add_argument("--output",type=Path,default=Path.home()/"night-soak-results"/time.strftime("%Y%m%d-%H%M%S"))
     args=parser.parse_args()
-    phases=plan([args.front,args.center,args.surround,args.height],args.seconds,args.radio_monitor,args.multichannel_monitor,args.steps)
+    phases=plan([args.front,args.center,args.surround,args.height],args.seconds,args.radio_monitor,args.multichannel_monitor,args.steps,args.profile,args.candidate_input,args.candidate_queue)
     if not args.run:
         print(json.dumps(phases,indent=2));return
     os.umask(0o077)
@@ -251,7 +319,7 @@ def main():
     signal.signal(signal.SIGTERM,stop)
     lab=Lab(os.environ.get("OPENWIIM_PASSWORD") or getpass.getpass("OpenWiiM Lab password: "))
     try:
-        if not run(lab,phases,args.output,args.lower_volume,args.retries):raise SystemExit(1)
+        if not run(lab,phases,args.output,args.lower_volume,args.retries,args.finish_by):raise SystemExit(1)
     finally:lab.close()
 
 

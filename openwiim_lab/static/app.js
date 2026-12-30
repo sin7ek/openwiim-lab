@@ -631,6 +631,8 @@ function multiOptions(){
  const sweep=v7&&audioSetup?.latency_sweep_available;
  $("multiNativeQueueLabel").hidden=!sweep;
  $("multiNativeQueue").disabled=!sweep;
+ for(const o of $("multiNativeQueue").options||[])if(o.value==="1024")o.disabled=!sweep||!audioSetup?.queue_1024_available;
+ if($("multiNativeQueue").value==="1024"&&!audioSetup?.queue_1024_available)$("multiNativeQueue").value="8192";
  for(const o of $("multiPrebuffer").options||[])o.disabled=Number(o.value)<8&&!sweep;
  if(!sweep){
   if(Number($("multiPrebuffer").value)<8)$("multiPrebuffer").value="32";

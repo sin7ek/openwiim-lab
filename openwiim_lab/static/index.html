@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenWiiM Lab</title><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.13.4"></script>
+<script defer src="/static/app.js?v=0.13.5"></script>
 </head>
 <body>
 <div class="shell">
@@ -191,7 +191,7 @@
       </div>
       <div class="toolbar" id="multiV7" hidden>
         <label>Input prebuffer<select id="multiPrebuffer"><option value="1" disabled>1 block · 21 ms (experimental)</option><option value="2" disabled>2 blocks · 43 ms (experimental)</option><option value="4" disabled>4 blocks · 85 ms (experimental)</option><option value="8">8 blocks · 171 ms</option><option value="16">16 blocks · 341 ms</option><option value="32" selected>32 blocks · 683 ms (V6 reference)</option><option value="64">64 blocks · 1365 ms</option></select></label>
-        <label id="multiNativeQueueLabel" hidden>Virtual renderer queue<select id="multiNativeQueue"><option value="2048">2048 frames · 43 ms</option><option value="4096">4096 frames · 85 ms</option><option value="8192" selected>8192 frames · 171 ms (reference)</option></select></label>
+        <label id="multiNativeQueueLabel" hidden>Virtual renderer queue<select id="multiNativeQueue"><option value="1024" disabled>1024 frames · 21 ms (experimental)</option><option value="2048">2048 frames · 43 ms</option><option value="4096">4096 frames · 85 ms</option><option value="8192" selected>8192 frames · 171 ms (reference)</option></select></label>
         <label id="multiRotationLabel" hidden>Listening rotation<select id="multiRotation"><option value="off" selected>Off · native 8-channel input</option><option value="pairs">Stereo between receivers</option><option value="channels">Mono between individual channels</option></select></label>
         <label id="multiRotationSecondsLabel" hidden>Switch every<select id="multiRotationSeconds"><option value="1">1 s</option><option value="2" selected>2 s</option><option value="4">4 s</option><option value="8">8 s</option></select></label>
         <label id="multiBackendLabel">Live source<select id="multiBackend"><option value="fifo">External FIFO</option><option value="fixture">Automatic paced diagnostic</option><option value="alsa">ALSA capture</option><option value="pipewire">PipeWire capture</option><option value="pulse-monitor" disabled>Local player / radio (Pulse monitor)</option><option value="pulse-multichannel" disabled>8-channel Pulse monitor</option></select></label>

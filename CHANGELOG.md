@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.5 — Split low-latency soak (experimental)
+
+- Two independent profiles: four-hour combined buffer sweep, then two-hour reference/candidate comparison, with 120-second qualification runs, bounded retries and optional same-day finish time.
+- V7 adds experimental 1024-frame virtual renderer (requires updated Master); existing defaults unchanged.
+- Sampled queue extrema and per-peer/minute record availability in summaries. Log collector distinguishes unavailable identity from positively changed identity; timestamp/duration-based session association does not establish acoustic sync.
+- Owner six-hour fixture soak: all 24 stereo streams verified, zero virtual starvation, three local stamp-glitch lines. New buffer combinations not yet hardware-validated.
+
 ## 0.13.4 — Night soak retries (experimental)
 
 - Two automatic retries per terminal failed phase, then continue with the next phase after safety preflight. Configurable 0–2 retries.

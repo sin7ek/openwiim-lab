@@ -1,4 +1,4 @@
-# Night soak — V7.3 / Lab 0.13.4 (experimental)
+# Night soak — V7 / Lab 0.13.5 (experimental)
 
 Run the opt-in CLI **on the NUC**, in the same local account as the Lab. The [verified V7.2 reference results](docs/PCM_RESEARCH_RESULTS.md) are the starting point; the overnight result is not yet available.
 Both the Lab main branch and experiment/master-v2 must be updated. The
@@ -110,3 +110,40 @@ Master refuses a monitor that doesn't advertise the exact channel map.
 The virtual sink/remap graph must be verified on the NUC before overnight use.
 Offline tests validate command construction and routing; a Pulse daemon could
 not be started in the test sandbox. No physical receiver testing performed.
+
+
+## Split low-latency soak (0.13.5)
+
+The owner completed the six-hour baseline on four receivers on Dec 30, 2026:
+all 24 streams passed full payload verification, zero virtual starvation,
+three sender-local timestamp glitch lines. Only the Mini had six plausible
+matching full-length receiver log sessions; not a physical sync measurement.
+
+Use the same four standalone receivers as above, with either:
+- `--profile low-latency-a`: four 3600-second combined-buffer configurations
+  (input blocks / renderer frames): 1/4096, 2/2048, 1/2048, 1/1024.
+- `--profile low-latency-b`: two 3600-second runs (4/8192 reference and
+  candidate, default 1/4096). Choose the measured candidate with
+  `--candidate-input 1 --candidate-queue 4096`. Use the same explicit
+  eight-channel local monitor for both with `--multichannel-monitor`;
+  otherwise both use the same fixture.
+Each hour in these profiles is preceded by a 120-second smoke run.
+A smoke run must pass sender and all four wire checks with zero virtual
+starvation; a failed qualification is retried up to the configured limit,
+then its dependent hour is skipped. Completed long measurements with
+underruns remain valid diagnostic data. Both profiles exit independently and
+never auto-launch each other or restore/modify saved groups.
+
+Optional `--finish-by 13:45` (same-day local time): reserve eight minutes for
+join/analysis/cleanup before launching each attempt. A run still active at the
+deadline is stopped; network/API cleanup can take extra time. Unstarted
+phases are marked skipped. Audio time alone is 4 h 8 min / 2 h 4 min
+including smoke; allow additional six to eight minutes per long session,
+setup and smoke analysis, and extra time for retries. Before using TV,
+verify no active test and restore the saved home theater profile and your
+normal volume manually. Do not start a later block until you want to test.
+
+The 1024-frame queue is experimental and may starve under scheduling jitter.
+The virtual queue is not the receiver's actual playback buffer. The summary
+includes sampled queue minima/maxima, per-peer record intervals including
+minute maxima, and plausible log session matches where available.

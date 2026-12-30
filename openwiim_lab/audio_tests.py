@@ -93,7 +93,7 @@ class MultiSettings(BaseModel):
 
     matrix: dict | None = None
     prebuffer_blocks: Literal[1,2,4,8,16,32,64]=32
-    native_queue_frames: Literal[2048,4096,8192]=8192
+    native_queue_frames: Literal[1024,2048,4096,8192]=8192
     max_volume: int=Field(default=100,ge=1,le=100,strict=True)
     live_backend: Literal["fifo","fixture","alsa","pipewire","pulse-monitor","pulse-multichannel"]="fifo"
     rotation_mode: Literal["off","pairs","channels"]="off"
@@ -286,15 +286,23 @@ async def collect_log(device, mask, start, baseline=None, refresh=True, check=la
     Return attempt metadata separately from private bytes; don't imply session matching.
     """
     diagnostic={"status":"unavailable","attempts":[],"refresh_request":{"outcome":"not_requested"}}
-    try:fresh=await network.identify(device["ip"])
-    except Exception:fresh=None
-    if not same_identity(device,fresh):
-        diagnostic["error"]="Receiver identity changed or unavailable"
+    # Distinguish an unavailable identity from a positively different UUID.
+    # No archive request/download without the original identity.
+    async def identify_again():
+        try:return await network.identify(device["ip"])
+        except Exception:return None
+    fresh=await identify_again()
+    if fresh and fresh.get("uuid") and not same_identity(device,fresh):
+        diagnostic["error"]="identity_changed"
         return diagnostic,None,None
-    check()
-    if refresh:
-        try:diagnostic["refresh_request"]=await fresh_request(fresh)
+    refreshed=False
+    async def refresh_once(identity):
+        nonlocal refreshed
+        if not refresh or refreshed:return
+        check();refreshed=True
+        try:diagnostic["refresh_request"]=await fresh_request(identity)
         except Exception as exc:diagnostic["refresh_request"]={"outcome":"error","error":type(exc).__name__}
+    if same_identity(device,fresh):await refresh_once(fresh)
     best=None;last_raw=None
     for wait in LOG_RETRY_DELAYS if refresh else (0,):
         await retry_wait(wait,check)
@@ -303,11 +311,19 @@ async def collect_log(device, mask, start, baseline=None, refresh=True, check=la
         diagnostic["attempts"].append(attempt)
         try:
             # Recheck identity before each delayed download.
-            fresh=await network.identify(device["ip"])
+            fresh=await identify_again()
+            if not fresh or not fresh.get("uuid"):
+                attempt["outcome"]="identity_unavailable"
+                continue
             if not same_identity(device,fresh):
                 attempt["outcome"]="identity_changed"
                 best=None;last_raw=None
                 break
+            if refresh and not refreshed:
+                await refresh_once(fresh)
+                # Re-verify after the generation command, in the next bounded attempt.
+                attempt["outcome"]="refresh_requested_after_recovery"
+                continue
             raw=await syslog.fetch_archive(device["ip"],device["scheme"])
             check()
             last_raw=raw
@@ -399,6 +415,32 @@ def freshness(receiver,start,baseline_same):
               "timestamps_before_run" if diff is not None and diff < -5 else
               "timestamp_plausible_not_session_verified" if diff is not None else "unknown",
             "note":"Timestamp labels use the receiver's clock; year/timezone inferred from this NUC. A plausible timestamp does not prove a matching WMRM session."}
+
+
+def associate_multi_session(diagnostic,start,seconds,header_rate):
+    """Match one closed session by local-clock start, duration and header marker."""
+    if diagnostic.get("status")!="decoded":
+        return {"status":"unavailable"}
+    if (diagnostic.get("freshness") or {}).get("archive_unchanged") is not False:
+        return {"status":"unverified","reason":"No changed archive baseline"}
+    reference=datetime.fromisoformat(start).astimezone()
+    candidates=[]
+    for row in diagnostic["receiver"].get("sessions",[]):
+        begin=nearby_time(row.get("start"),reference)
+        end=nearby_time(row.get("end"),reference)
+        if not begin or not end or not row.get("closed"):continue
+        offset=(begin-reference).total_seconds()
+        duration=(end-begin).total_seconds()
+        if -5<=offset<=90 and abs(duration-seconds)<=10 and row.get("packet_rate") in (header_rate,48000):
+            candidates.append((row,offset,duration))
+    if len(candidates)!=1:
+        return {"status":"unverified","reason":"No unique matching closed session"}
+    row,offset,duration=candidates[0]
+    return {"status":"timestamp_duration_plausible","start_offset_seconds":round(offset,3),
+            "duration_seconds":round(duration,3),"packet_rate":row.get("packet_rate"),
+            **{k:row.get(k) for k in ("renderer_rates","format_rates","underruns","alsa_xrun_lines",
+                                     "sync_lost_lines","cache_empty","cache_resumed")},
+            "note":"Receiver clock labels and duration only, not acoustic or DAC synchronization."}
 
 
 def correlate(wire,receiver,fresh):
@@ -526,6 +568,7 @@ class Runner:
                 "v6_available":(self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
                 "v7_available":(self.master_dir/"tools/master-v7.py").is_file() and (self.master_dir/"tools/master-v6.py").is_file() and self.matrix_available(),
                 "latency_sweep_available":self.latency_sweep_available(),
+                "queue_1024_available":self.master_marker(b"QUEUE_1024_AVAILABLE=True"),
                 "rotation_available":self.rotation_available(),
                 "pulse_multichannel_available":self.master_marker(b"PULSE_MULTICHANNEL_AVAILABLE=True") and bool(shutil.which("parec")) and bool(shutil.which("pactl")),
                 "soak_volume_limit_available":self.master_marker(b"SOAK_VOLUME_LIMIT_AVAILABLE=True"),
@@ -612,6 +655,8 @@ class Runner:
         if s.engine=="v7" and not self.info()["v7_available"]: raise ValueError("Update Master for V7.")
         if s.engine=="v7" and (s.prebuffer_blocks<8 or s.native_queue_frames!=8192) and not self.latency_sweep_available():
             raise ValueError("Update Master for V7.1 latency sweep.")
+        if s.engine=="v7" and s.native_queue_frames==1024 and not self.info()["queue_1024_available"]:
+            raise ValueError("Update Master for the experimental 1024-frame virtual renderer.")
         if s.rotation_mode!="off" and not self.rotation_available():
             raise ValueError("Update Master for V7.2 listening rotation.")
         if s.max_volume<100 and not self.info()["soak_volume_limit_available"]:
@@ -775,6 +820,8 @@ class Runner:
                 async def collect(t,device):
                     check();pair=t["pair"]
                     diagnostic,raw,log=await collect_log(device,self.mask,state["sender_started"],before.get(pair),check=check)
+                    diagnostic["session_match"]=associate_multi_session(diagnostic,state["sender_started"],s.seconds,
+                        4800 if t.get("header")=="divide10" else 48000)
                     save_log(d,raw,log,f"receiver-{pair}.log",f"receiver-decoded-{pair}.log")
                     return pair,diagnostic
                 results=await asyncio.gather(*(collect(t,device) for t,device in zip(targets,devices)),return_exceptions=True)

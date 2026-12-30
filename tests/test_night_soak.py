@@ -66,13 +66,13 @@ class NightSoakTests(unittest.TestCase):
             self.assertEqual(result["zero_virtual_starvation"],"False")
             self.assertEqual(result["virtual_unserved_frames"],"")
 
-    def run_mock(self, statuses, phases=2, *, fail_ready_at=None, free_values=None):
+    def run_mock(self, statuses, phases=2, *, fail_ready_at=None, free_values=None, planned=None, retries=2, finish_by=None):
         """End-to-end orchestration without network, playback or raw captures."""
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);out=root/"out";lab=Mock();starts=[]
             info=dict(enabled=True,v7_available=True,latency_sweep_available=True,
                       soak_volume_limit_available=True,capture_tool_available=True,
-                      rootfs_available=True,input_directory=str(root/"audio-inputs"))
+                      rootfs_available=True,queue_1024_available=True,input_directory=str(root/"audio-inputs"))
             def call(path,payload=None):
                 if path=="audio-tests/info":return info
                 if path=="audio-tests/start-multi":
@@ -96,9 +96,9 @@ class NightSoakTests(unittest.TestCase):
                 "openwiim_lab.night_soak.shutil.disk_usage") as disk:
                 disk.return_value=Mock(free=100*1024**3)
                 if free_values is not None:disk.side_effect=[Mock(free=v) for v in free_values]
-                try:ok=run(lab,plan(IPS,120,steps=phases),out,lower=True)
+                try:ok=run(lab,planned or plan(IPS,120,steps=phases),out,lower=True,retries=retries,finish_by=finish_by)
                 except RuntimeError:ok=None
-            results=json.loads((out/"results.json").read_text())
+            results=json.loads((out/"results.json").read_text()) if (out/"results.json").exists() else []
             outcomes=json.loads((out/"phase-results.json").read_text())
             with zipfile.ZipFile(out/"night-summary.zip") as z:
                 names=z.namelist()
@@ -159,3 +159,38 @@ class NightSoakTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as exc:main()
         self.assertEqual(exc.exception.code,0)
         self.assertIn("--retries",output.getvalue())
+
+    def test_split_profiles(self):
+        a=plan(IPS,profile="low-latency-a")
+        b=plan(IPS,profile="low-latency-b",candidate_input=2,candidate_queue=2048)
+        self.assertEqual(len(a),8)
+        self.assertEqual(len(b),4)
+        self.assertEqual([(p["request"]["prebuffer_blocks"],p["request"]["native_queue_frames"]) for p in a[1::2]],
+                         [(1,4096),(2,2048),(1,2048),(1,1024)])
+        self.assertEqual(sum(p["request"]["seconds"] for p in a if p["kind"]=="soak"),14400)
+        self.assertEqual(sum(p["request"]["seconds"] for p in b if p["kind"]=="soak"),7200)
+        self.assertEqual(b[-1]["request"]["native_queue_frames"],2048)
+        self.assertEqual(len(plan(IPS,120,profile="low-latency-a")),4)
+        self.assertEqual(plan(IPS,profile="low-latency-b",multichannel_monitor="eight.monitor")[-1]["request"]["live_backend"],"pulse-multichannel")
+
+    def test_smoke_gates_long_run(self):
+        planned=plan(IPS,profile="low-latency-a",steps=2)
+        good={"status":"completed","analysis":{"sender":{"sender_pass":True,"virtual_queue_samples":[{"queued":990,"empty_events":0,"unserved_frames":0}]},
+          "routing":{"verified":True,"receivers":[{"pair":pair,"verified":True} for pair in ("front","center-sub","surround","height")]}}}
+        bad={"status":"completed","analysis":{"sender":{"sender_pass":True,"virtual_queue_samples":[{"queued":0,"empty_events":1,"unserved_frames":10}]},
+          "routing":good["analysis"]["routing"]}}
+        ok,starts,results,outcomes,names,lower=self.run_mock([bad,good,good],planned=planned,retries=0)
+        self.assertFalse(ok)
+        self.assertEqual([o["status"] for o in outcomes],["failed","skipped","completed","completed"])
+        self.assertEqual([p["seconds"] for p in starts],[120,120,3600])
+        self.assertEqual(results[1]["sampled_queue_min_frames"],990)
+        self.assertTrue(results[1]["smoke_pass"])
+
+    def test_finish_by_reserves_time(self):
+        import time
+        planned=plan(IPS,profile="low-latency-a",steps=1)
+        ok,starts,results,outcomes,names,lower=self.run_mock([],planned=planned,finish_by=time.time()+60)
+        self.assertFalse(ok)
+        self.assertEqual(starts,[])
+        self.assertEqual(outcomes[0]["reason"],"finish_by_budget")
+        self.assertEqual(outcomes[1]["reason"],"smoke_not_passed")

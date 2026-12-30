@@ -78,7 +78,7 @@ class LongTests(unittest.TestCase):
         self.assertEqual(audio_tests.MultiSettings(targets=[target],**alsa).capture_target,"hw:0,0")
         for opts in (dict(good,engine="v6"),dict(good,input_name="a.pcm"),
                      dict(good,source="test"),dict(good,prebuffer_blocks=3),dict(good,prebuffer_blocks=True),
-                     dict(good,native_queue_frames=1024),dict(good,native_queue_frames=4096.0),
+                     dict(good,native_queue_frames=512),dict(good,native_queue_frames=4096.0),
                      dict(alsa,capture_target="--help"),dict(alsa,capture_target=None),
                      dict(alsa,capture_target="hw:0,0;foo")):
             with self.assertRaises(ValueError):audio_tests.MultiSettings(targets=[target],**opts)
@@ -86,7 +86,7 @@ class LongTests(unittest.TestCase):
     def test_v71_buffer_capabilities(self):
         target={"ip":"192.168.1.130","pair":"front"}
         for b in (1,2,4,8,16,32,64):
-            for q in (2048,4096,8192):
+            for q in (1024,2048,4096,8192):
                 s=audio_tests.MultiSettings(targets=[target],engine="v7",prebuffer_blocks=b,native_queue_frames=q)
                 self.assertEqual((s.prebuffer_blocks,s.native_queue_frames),(b,q))
         with self.assertRaises(ValueError):
@@ -100,6 +100,9 @@ class LongTests(unittest.TestCase):
             self.assertFalse(r.latency_sweep_available())
             script.write_text("LATENCY_SWEEP_AVAILABLE=True")
             self.assertTrue(r.info()["latency_sweep_available"])
+            self.assertFalse(r.info()["queue_1024_available"])
+            script.write_text("LATENCY_SWEEP_AVAILABLE=True\nQUEUE_1024_AVAILABLE=True")
+            self.assertTrue(r.info()["queue_1024_available"])
 
     def test_v72_listening_rotation(self):
         targets=[{"ip":"192.168.1.130","pair":"front"},{"ip":"192.168.1.131","pair":"center-sub"}]
