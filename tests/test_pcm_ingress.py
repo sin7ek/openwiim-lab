@@ -1,5 +1,6 @@
 import io
 import json
+import random
 import socket
 import struct
 import subprocess
@@ -93,6 +94,44 @@ class IngressTests(unittest.TestCase):
         out = m.interpolate(frames,("FL","FR"),0.5,1.0)
         self.assertTrue(all(x == -y for x,y in struct.iter_unpack("<2h",out)))
 
+    def test_fused_processor_matches_scalar_reference(self):
+        rng = random.Random(1234)
+        for roles in (("FL","FR"), self.roles,
+                      ("FR","FL","C","LFE","SL","SR","-","HL")):
+            channels = len(roles)
+            values = [rng.randrange(-32768,32768) for _ in range((m.BLOCK+2)*channels)]
+            raw = struct.pack("<"+"h"*len(values), *values)
+            for phase, ratio, gain in ((0.0,1.0,0),(.27,.9995,-18),(.72,1.0005,-26)):
+                expected = m.remap(m.interpolate(raw,roles,phase,ratio),roles,gain)
+                self.assertEqual(m.PCMProcessor(roles,gain).process(raw,phase,ratio),expected)
+                try:
+                    numpy = m.PCMProcessor(roles,gain,"numpy")
+                except ValueError:
+                    continue
+                self.assertEqual(numpy.process(raw,phase,ratio),expected)
+                self.assertEqual(numpy.process(raw),m.remap(raw,roles,gain))
+
+    def test_absolute_pacing_preserves_slots(self):
+        t = 1000000000
+        # A 19 ms late block is recovered on the original timeline.
+        self.assertEqual(m.scheduled_slot(t,1,t+29_000_000,100),(1,0))
+        # A 50 ms stall skips three slots, with only two overdue slots recovered.
+        self.assertEqual(m.scheduled_slot(t,1,t+60_000_000,100),(4,3))
+        # End-of-session bound never extends or invents slots.
+        self.assertEqual(m.scheduled_slot(t,98,t+2_000_000_000,100),(100,2))
+
+    def test_skipped_slot_forces_fresh_prebuffer_without_frame_corruption(self):
+        b = m.Buffer(self.roles,10,40)
+        b.connect()
+        raw = self.frame*m.BLOCK
+        b.feed(raw + self.frame[:3])
+        self.assertEqual(b.take(0),m.remap(raw,self.roles,0))
+        b.skip_gap()
+        self.assertEqual(b.take(0),bytes(m.BLOCK*16))
+        b.feed(self.frame[3:] + self.frame*(m.BLOCK-1))
+        self.assertEqual(b.take(0),m.remap(raw,self.roles,0))
+        self.assertEqual(b.snapshot()["post_start_silent_frames"],m.BLOCK)
+
     def test_convert(self):
         dest = io.BytesIO()
         m.convert_stream(io.BytesIO(self.frame*3),dest,self.roles,0)
@@ -141,6 +180,9 @@ class IngressTests(unittest.TestCase):
             self.assertEqual(report["underruns"],0)
             self.assertEqual(report["overruns"],0)
             self.assertEqual(report["post_start_silent_frames"],0)
+            self.assertEqual(report["output_frames"],96000)
+            self.assertEqual(report["missed_blocks"],0)
+            self.assertTrue(report["continuity_pass"])
         finally:
             fixture.terminate()
             fixture.wait(timeout=3)
