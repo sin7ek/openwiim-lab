@@ -186,6 +186,12 @@ class Stats:
     rendered_frames: int = 0
     consumed_frames: int = 0
     correction_ppm_peak: float = 0.0
+    active_correction_ppm_sum: float = 0.0
+    last_active_correction_ppm: float = 0.0
+    active_blocks: int = 0
+    render_queue_min_frames: int | None = None
+    render_queue_max_frames: int = 0
+    render_queue_last_frames: int = 0
     silent_frames: int = 0
     post_start_silent_frames: int = 0
     discarded_frames: int = 0
@@ -329,6 +335,13 @@ class Buffer:
             self.started_audio = True
             self.stats.rendered_frames += BLOCK
             self.stats.consumed_frames += advance
+            stats = self.stats
+            stats.active_blocks += 1
+            stats.active_correction_ppm_sum += self.ppm
+            stats.last_active_correction_ppm = self.ppm
+            stats.render_queue_last_frames = count
+            stats.render_queue_min_frames = count if stats.render_queue_min_frames is None else min(count, stats.render_queue_min_frames)
+            stats.render_queue_max_frames = max(count, stats.render_queue_max_frames)
             phase = self.phase
             if adaptive:
                 self.phase = phase + BLOCK*ratio - advance
@@ -521,6 +534,12 @@ def run(args):
         report["expected_blocks"] = args.seconds*100
         report["output_frames"] = report["rendered_frames"]+report["silent_frames"]
         report["runtime_discarded_frames"] = report["discarded_frames"]-report["shutdown_flushed_frames"]
+        report["mean_active_correction_ppm"] = (
+            report["active_correction_ppm_sum"]/report["active_blocks"]
+            if report["active_blocks"] else None)
+        report["effective_consumption_ppm"] = (
+            (report["consumed_frames"]/report["rendered_frames"]-1)*1e6
+            if report["rendered_frames"] else None)
         n = max(1, report["processed_blocks"])
         report["avg_process_wall_ms"] = report["process_wall_ns"]/n/1e6
         report["avg_process_cpu_ms"] = report["process_cpu_ns"]/n/1e6
@@ -547,10 +566,22 @@ def run(args):
     return 0 if report["pass"] else 1
 
 
-def fixture(port, seconds, channels):
+def fixture_offset_s(index, clock_ppm=0.0, jitter_ms=0.0):
+    # Independent simulated source clock. A positive offset is a faster
+    # source. Delay every 17th block deterministically without changing
+    # its samples or long-term nominal source clock.
+    return index*0.01/(1+clock_ppm/1e6) + (
+        jitter_ms/1000 if index % 17 == 16 else 0)
+
+
+def fixture(port, seconds, channels, clock_ppm=0.0, jitter_ms=0.0):
     """Loopback-only diagnostic source; fixed low-amplitude independent samples."""
-    if not 1 <= port <= 65535 or not 1 <= seconds <= 120:
+    if not 1 <= port <= 65535 or not 1 <= seconds <= 21600:
         raise ValueError("fixture port/duration invalid")
+    if not math.isfinite(clock_ppm) or not -1000 <= clock_ppm <= 1000:
+        raise ValueError("fixture clock offset must be -1000..1000 ppm")
+    if not math.isfinite(jitter_ms) or not 0 <= jitter_ms <= 8:
+        raise ValueError("fixture jitter must be 0..8 ms")
     block = b"".join(struct.pack("<" + "h"*channels,
                       *(round(100*(j+1)*math.sin(2*math.pi*(j+1)*i/BLOCK))
                         for j in range(channels))) for i in range(BLOCK))
@@ -559,13 +590,13 @@ def fixture(port, seconds, channels):
         srv.bind(("127.0.0.1", port))
         srv.listen(1)
         srv.settimeout(15)
-        print(f"Fixture listening on localhost:{port}", file=sys.stderr, flush=True)
+        print(f"Fixture listening on localhost:{port}, clock={clock_ppm:+g} ppm, jitter={jitter_ms:g} ms", file=sys.stderr, flush=True)
         conn, _ = srv.accept()
         with conn:
             conn.settimeout(1)
             start = time.monotonic()
             for i in range(seconds*100):
-                time.sleep(max(0, start+i*0.01-time.monotonic()))
+                time.sleep(max(0, start+fixture_offset_s(i, clock_ppm, jitter_ms)-time.monotonic()))
                 try:
                     conn.sendall(block)
                 except (BrokenPipeError, ConnectionResetError):
@@ -619,13 +650,17 @@ def main():
     f.add_argument("--port", type=int, default=4010)
     f.add_argument("--seconds", type=int, default=30)
     f.add_argument("--channels", type=int, choices=(2,6,8), default=6)
+    f.add_argument("--clock-ppm", type=float, default=0,
+                   help="simulated source clock offset (positive is faster)")
+    f.add_argument("--jitter-ms", type=float, default=0,
+                   help="delay every 17th block by 0..8 ms")
     args = parser.parse_args()
     try:
         if args.action == "tcp":
             return run(args)
         if args.action == "convert":
             return convert_stream(sys.stdin.buffer, sys.stdout.buffer, parse_map(args.input_map), args.gain_db)
-        return fixture(args.port, args.seconds, args.channels)
+        return fixture(args.port, args.seconds, args.channels, args.clock_ppm, args.jitter_ms)
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(2, f"{exc}\n")
 
