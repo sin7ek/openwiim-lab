@@ -36,7 +36,7 @@ PCM_HEADER_MAX_SECONDS = 120
 PCM_HEADER_VOLUME_CAP_OPTIONAL = True
 # Own synthetic identity, already embedded in cb6 node+36. No device ID substitution.
 MASTER_UUID = "A05300000000000000000001"
-QUEUE_CAPACITIES = (2048, 4096, 8192)
+QUEUE_CAPACITIES = (1024, 2048, 4096, 8192)
 MAX_SECONDS = 120
 ROUTES = {
     "front": ("FL", "FR", 0, 1, 440, 660),
@@ -181,7 +181,7 @@ def generated_renderer(base, rate, renderer, pacing, sink="fifo", queue_probe=Fa
     if queue_frames not in QUEUE_CAPACITIES:
         raise ValueError("Unsupported virtual queue capacity")
     if queue_frames != 2048 and renderer != "precise":
-        raise ValueError("Larger virtual queues require precise renderer")
+        raise ValueError("Non-default virtual queues require precise renderer")
     source = base.replace_once((SOURCE / "wmrm-virtual-clock-bridge.c").read_text(),
                                "#define RATE 44100U", f"#define RATE {rate}U")
     source = base.replace_once(source, "#define CAPACITY 2048U",

@@ -21,7 +21,7 @@ spec=importlib.util.spec_from_file_location("mv6",Path(__file__).with_name("mast
 v6=importlib.util.module_from_spec(spec);spec.loader.exec_module(v6)
 v3,v2,v4=v6.v3,v6.v2,v6.v4
 RATE,BLOCK=v6.RATE,v6.BLOCK
-VERSION="7.3.0-experimental"
+VERSION="7.4.0-experimental"
 PULSE_MULTICHANNEL_AVAILABLE=True
 SOAK_VOLUME_LIMIT_AVAILABLE=True
 PULSE_8_MAP="front-left,front-right,front-center,lfe,side-left,side-right,aux0,aux1"
@@ -32,6 +32,7 @@ ROTATION_GAIN_DB=-18
 
 # Capability marker for the Lab UI (both settings must reach the native build).
 LATENCY_SWEEP_AVAILABLE=True
+QUEUE_1024_AVAILABLE=True
 PREBUFFERS=(1,2,4,8,16,32,64)
 BACKENDS=("fifo","fixture","alsa","pipewire","pulse-monitor","pulse-multichannel")
 TARGET=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:,+-]{0,127}\Z")
@@ -48,7 +49,7 @@ def settings(raw):
     if type(blocks) is not int or blocks not in PREBUFFERS:
         raise ValueError("Choose 1, 2, 4, 8, 16, 32 or 64 input prebuffer blocks")
     if type(queue) is not int or queue not in v2.QUEUE_CAPACITIES:
-        raise ValueError("Choose 2048, 4096 or 8192 virtual queue frames")
+        raise ValueError("Choose 1024, 2048, 4096 or 8192 virtual queue frames")
     if backend not in BACKENDS:
         raise ValueError("Invalid live backend")
     mode=raw.pop("rotation_mode","off")

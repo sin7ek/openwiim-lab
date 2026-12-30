@@ -766,3 +766,16 @@ The V7.3 implementation is tested offline (46 Master tests passed), not
 on the physical multi-source Pulse graph or overnight run. See the
 [consolidated findings](https://github.com/sin7ek/openwiim-lab/blob/main/docs/PCM_RESEARCH_RESULTS.md)
 and [night soak instructions](https://github.com/sin7ek/openwiim-lab/blob/main/NIGHT_SOAK.md).
+
+
+### Experimental 1024-frame virtual renderer
+
+V7 now accepts `native_queue_frames=1024` (21.33 ms at 48 kHz), in addition
+to 2048/4096/8192, with the precise virtual renderer. It passes the selected
+capacity through to the native build and retains queue instrumentation.
+The capability is advertised separately to updated Lab clients. No receiver
+buffer, DAC latency or WMRM firmware change is implied. Smaller queues may
+starve under scheduling jitter: qualify with a short real-hardware test
+before any long run. The previously measured six-hour 4/8192, 2/8192,
+1/8192 and 4/4096 configurations are the reference; this combined and 1024
+frame sweep is not yet hardware-validated.

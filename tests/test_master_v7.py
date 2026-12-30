@@ -25,11 +25,11 @@ class V7Tests(unittest.TestCase):
     def test_validation_commands(self):
         for b in (1,2,4,8,16,32,64):
             self.assertEqual(cfg(prebuffer_blocks=b)["prebuffer_blocks"],b)
-        for q in (2048,4096,8192):
+        for q in (1024,2048,4096,8192):
             self.assertEqual(cfg(native_queue_frames=q)["queue_frames"],q)
         self.assertEqual(cfg()["queue_frames"],8192)
         for opts in (dict(prebuffer_blocks=3),dict(prebuffer_blocks=True),dict(prebuffer_blocks=1.0),
-                     dict(native_queue_frames=1024),dict(native_queue_frames=4096.0),dict(native_queue_frames=True),
+                     dict(native_queue_frames=512),dict(native_queue_frames=4096.0),dict(native_queue_frames=True),
                      dict(source="live",live_backend="alsa"),dict(source="live",live_backend="pipewire",capture_target="--help"),
                      dict(source="test",live_backend="fixture"),dict(source="live",capture_target="hw:0,0"),
                      dict(source="live",live_backend="alsa",capture_target="a;echo x")):
@@ -44,7 +44,7 @@ class V7Tests(unittest.TestCase):
 
     def test_native_builder_receives_queue(self):
         # Stop just before native execution; confirm actual build args, not merely report metadata.
-        for q in (2048,4096,8192):
+        for q in (1024,2048,4096,8192):
             c=cfg(native_queue_frames=q)
             with (patch.object(v.v3.socket,"socket"),patch.object(v.v3,"preflight",return_value=10),
                   patch.object(v.v2,"baseline"),patch.object(v.v2,"build",side_effect=RuntimeError("stop after args")) as build):
