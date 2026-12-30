@@ -2,7 +2,7 @@
 
 ## Experimental PCM ingress (separate branch)
 
-The `experiment/pcm-ingress` branch contains an opt-in fixed-format PCM TCP client, channel mapper and loopback source for the existing eight-channel V7 Pulse monitor. No device changes or service restart are needed for offline checks. See [PCM ingress setup and test plan](docs/PCM_INGRESS.md) and [eARC hardware feasibility](docs/EARC_HARDWARE.md). Eleven isolated tests passed, including loopback and no-source failure detection. Actual Pulse capture and eARC/WiiM playback are not yet verified.
+The `experiment/pcm-ingress` branch contains an opt-in fixed-format PCM TCP client, channel mapper and loopback source for the existing eight-channel V7 Pulse monitor. No device changes or service restart are needed for offline checks. See [PCM ingress setup and test plan](docs/PCM_INGRESS.md) and [eARC hardware feasibility](docs/EARC_HARDWARE.md). Fourteen isolated tests passed, including loopback, exact scheduled frame accounting, vectorized PCM equivalence, and no-source failure detection. The owner's loaded NUC run exposed accumulating pacing loss; the revised absolute bounded-catchup implementation passed 10 s stdlib and 30 s NumPy adaptive loopback in the test environment (zero runtime discards/overruns/underruns/missed blocks). Repeat on the NUC. Actual Pulse capture and eARC/WiiM playback are not yet verified.
 
 Local, open-source research toolkit for WiiM and Linkplay APIs. Version **0.13.5** is a hardware-testing preview with active topology and live grouping research.
 
