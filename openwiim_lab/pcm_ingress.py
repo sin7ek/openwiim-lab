@@ -6,6 +6,8 @@ not an audio-format negotiation protocol. The sender must decode/mute bitstreams
 from __future__ import annotations
 
 import argparse
+from array import array
+from functools import lru_cache
 import ipaddress
 import json
 import math
@@ -25,6 +27,8 @@ ROLES = ("FL", "FR", "C", "LFE", "SL", "SR", "HL", "HR")
 PULSE_MAP = "front-left,front-right,front-center,lfe,side-left,side-right,aux0,aux1"
 SINK = "openwiim_8ch"
 BLOCK = 480  # 10ms
+PERIOD_NS = 10_000_000
+MAX_CATCHUP_BLOCKS = 2  # at most two overdue blocks before the current slot
 IEC_SYNC = b"\x72\xf8\x1f\x4e"
 
 
@@ -46,23 +50,103 @@ def private_ip(value):
     return str(addr)
 
 
-def remap(data, roles, gain_db=-18.0):
-    """6/2/8 input channels to eight logical output channels; no upmix."""
-    if len(data) % (2 * len(roles)):
-        raise ValueError("incomplete PCM frame")
+def validate_gain(gain_db):
     if not math.isfinite(gain_db) or not -60 <= gain_db <= 0:
         raise ValueError("gain must be -60..0 dB")
+
+
+@lru_cache(maxsize=4)
+def gain_table(gain_db):
+    validate_gain(gain_db)
     gain = 10 ** (gain_db / 20)
-    mapping = [roles.index(role) if role in roles else None for role in ROLES]
-    result = bytearray(len(data) // (2 * len(roles)) * 16)
-    for i, frame in enumerate(struct.iter_unpack("<" + "h" * len(roles), data)):
-        struct.pack_into("<8h", result, i * 16, *(
-            round(frame[j] * gain) if j is not None else 0 for j in mapping))
-    return bytes(result)
+    return tuple(round(i * gain) for i in range(-32768, 32768))
+
+
+def choose_engine(name):
+    if name not in ("auto", "stdlib", "numpy"):
+        raise ValueError("invalid PCM engine")
+    if name != "stdlib":
+        try:
+            import numpy as np
+            return "numpy", np
+        except ImportError:
+            if name == "numpy":
+                raise ValueError("NumPy not installed; use --engine stdlib")
+    return "stdlib", None
+
+
+class PCMProcessor:
+    """Cached slot map and gain; optional vectorized hot path, same S16 math."""
+    def __init__(self, roles, gain_db, engine="stdlib"):
+        validate_gain(gain_db)
+        self.roles, self.channels = roles, len(roles)
+        self.gain_db = gain_db
+        self.gain = 10 ** (gain_db / 20)
+        self.mapping = tuple((out, roles.index(role)) for out, role in
+                             enumerate(ROLES) if role in roles)
+        self.engine, self.np = choose_engine(engine)
+        self.lut = gain_table(gain_db) if self.engine == "stdlib" and gain_db else None
+
+    def process(self, data, phase=None, ratio=1.0):
+        if len(data) % (2 * self.channels):
+            raise ValueError("incomplete PCM frame")
+        if self.np is not None:
+            np = self.np
+            a = np.frombuffer(data, dtype="<i2").reshape(-1, self.channels)
+            if phase is not None:
+                pos = phase + np.arange(BLOCK, dtype=np.float64) * ratio
+                ix = pos.astype(np.intp)
+                f = (pos-ix)[:, None]
+                left = a[ix].astype(np.float64)
+                right = a[ix+1].astype(np.float64)
+                a = np.rint(left+(right-left)*f).astype("<i2")
+            if self.gain_db:
+                a = np.rint(a.astype(np.float64)*self.gain).astype("<i2")
+            out = np.zeros((len(a), 8), dtype="<i2")
+            for dest, src in self.mapping:
+                out[:,dest] = a[:,src]
+            return out.tobytes()
+
+        samples = array("h")
+        samples.frombytes(data)
+        if sys.byteorder != "little":
+            samples.byteswap()
+        n = len(samples)//self.channels if phase is None else BLOCK
+        result = array("h", [0]) * (n*8)
+        lut = self.lut
+        if phase is not None:
+            # One fractional timeline shared by every channel, rather than a
+            # second per-frame pack/unpack loop for gain and channel mapping.
+            positions = [phase+i*ratio for i in range(BLOCK)]
+            indices = [int(x) for x in positions]
+            fractions = [x-j for x,j in zip(positions, indices)]
+            for dest, src in self.mapping:
+                lane = samples[src::self.channels]
+                if lut is None:
+                    mapped = array("h", (round(lane[j]+(lane[j+1]-lane[j])*f)
+                                         for j,f in zip(indices,fractions)))
+                else:
+                    mapped = array("h", (lut[round(lane[j]+(lane[j+1]-lane[j])*f)+32768]
+                                         for j,f in zip(indices,fractions)))
+                result[dest::8] = mapped
+        else:
+            for dest, src in self.mapping:
+                lane = samples[src::self.channels]
+                if lut is not None:
+                    lane = array("h", (lut[x+32768] for x in lane))
+                result[dest::8] = lane
+        if sys.byteorder != "little":
+            result.byteswap()
+        return result.tobytes()
+
+
+def remap(data, roles, gain_db=-18.0):
+    """6/2/8 input channels to eight logical output channels; no upmix."""
+    return PCMProcessor(roles, gain_db).process(data)
 
 
 def interpolate(data, roles, phase, ratio):
-    """Common-phase linear interpolation of all S16 channels, one output block."""
+    """Reference scalar interpolation for tests; actual ingress uses fused path."""
     fmt = "<" + "h"*len(roles)
     frames = list(struct.iter_unpack(fmt, data))
     out = bytearray(BLOCK*2*len(roles))
@@ -73,6 +157,13 @@ def interpolate(data, roles, phase, ratio):
         struct.pack_into(fmt,out,i*2*len(roles),
                          *(round(a+(b-a)*f) for a,b in zip(frames[j],frames[j+1])))
     return bytes(out)
+
+
+def scheduled_slot(start_ns, slot, now_ns, total):
+    """Keep the original timeline. Bound backlog; count skipped slots explicitly."""
+    due = (now_ns-start_ns)//PERIOD_NS
+    skipped = min(total-slot, max(0, due-slot-MAX_CATCHUP_BLOCKS))
+    return slot+skipped, skipped
 
 
 def sync_word(data):
@@ -106,15 +197,26 @@ class Stats:
     max_queue_frames: int = 0
     late_blocks: int = 0
     max_late_ms: float = 0.0
+    missed_blocks: int = 0
+    catchup_blocks: int = 0
+    processed_blocks: int = 0
+    process_wall_ns: int = 0
+    process_cpu_ns: int = 0
+    max_process_wall_ns: int = 0
+    max_process_cpu_ns: int = 0
+    max_sink_write_ns: int = 0
+    shutdown_flushed_frames: int = 0
 
 
 class Buffer:
-    def __init__(self, roles, pre_ms=40, max_ms=200, correction="off"):
+    def __init__(self, roles, pre_ms=40, max_ms=200, correction="off", engine="stdlib"):
         if not 10 <= pre_ms <= max_ms <= 1000 or max_ms < pre_ms + 10:
             raise ValueError("10 <= prebuffer; max >= prebuffer + 10; max <= 1000 ms")
         if correction not in ("off", "adaptive"):
             raise ValueError("invalid clock correction")
         self.correction = correction
+        self.engine = engine
+        self.processor = None
         self.phase = self.error_ema = self.ppm = 0.0
         self.roles, self.frame_bytes = roles, len(roles)*2
         self.target, self.capacity = RATE*pre_ms//1000, RATE*max_ms//1000
@@ -130,7 +232,10 @@ class Buffer:
         self.phase = self.error_ema = self.ppm = 0.0
 
     def _flush(self, expected=False):
-        self.stats.discarded_frames += len(self.data)//self.frame_bytes
+        dropped = len(self.data)//self.frame_bytes
+        self.stats.discarded_frames += dropped
+        if expected:
+            self.stats.shutdown_flushed_frames += dropped
         if not expected:
             self.stats.incomplete_bytes += len(self.pending)
         self.data.clear()
@@ -178,6 +283,15 @@ class Buffer:
             self.stats.max_queue_frames = max(self.stats.max_queue_frames,
                                                len(self.data)//self.frame_bytes)
 
+    def skip_gap(self):
+        # A missed scheduling slot is not recoverable audio. Discard old queued
+        # samples and wait a fresh prebuffer, retaining TCP frame alignment.
+        with self.lock:
+            self.stats.discarded_frames += len(self.data)//self.frame_bytes
+            self.data.clear()
+            self.ready = False
+            self._reset_clock()
+
     def take(self, gain_db):
         with self.lock:
             count = len(self.data)//self.frame_bytes
@@ -218,9 +332,9 @@ class Buffer:
             phase = self.phase
             if adaptive:
                 self.phase = phase + BLOCK*ratio - advance
-        if adaptive:
-            raw = interpolate(raw, self.roles, phase, ratio)
-        return remap(raw, self.roles, gain_db)
+        if self.processor is None or self.processor.gain_db != gain_db:
+            self.processor = PCMProcessor(self.roles, gain_db, self.engine)
+        return self.processor.process(raw, phase if adaptive else None, ratio)
 
     def snapshot(self):
         with self.lock:
@@ -295,7 +409,7 @@ def write_bounded(fd, block, timeout=0.25):
 
 
 def run(args):
-    buf = Buffer(parse_map(args.input_map), args.prebuffer_ms, args.max_buffer_ms, args.clock_correction)
+    buf = Buffer(parse_map(args.input_map), args.prebuffer_ms, args.max_buffer_ms, args.clock_correction, args.engine)
     host = private_ip(args.host)
     if not 1 <= args.port <= 65535 or not 1 <= args.seconds <= 21600:
         raise ValueError("invalid port or duration (1..21600 seconds)")
@@ -303,6 +417,8 @@ def run(args):
         raise ValueError("--pulse requires --confirm; set safe receiver volumes first")
     if not math.isfinite(args.gain_db) or not -60 <= args.gain_db <= 0:
         raise ValueError("gain must be -60..0 dB")
+    # Prime gain table / optional NumPy before starting the timed session.
+    buf.processor = PCMProcessor(buf.roles, args.gain_db, args.engine)
     command = pulse_command() if args.pulse else None
     proc = None
     thread = None
@@ -313,6 +429,7 @@ def run(args):
               "destination": SINK if args.pulse else "discard",
               "requested_seconds": args.seconds, "prebuffer_ms": args.prebuffer_ms,
               "max_buffer_ms": args.max_buffer_ms, "clock_correction": args.clock_correction,
+              "engine": buf.processor.engine, "pacing": "absolute-bounded-catchup",
               "limitations": "Raw format assumed, not negotiated. Local pacing and queue "
               "only; silence from upstream indistinguishable from audio silence. "
               "No acoustic, receiver or Pulse DAC verification."}
@@ -324,32 +441,63 @@ def run(args):
             os.set_blocking(proc.stdin.fileno(), False)
         thread = threading.Thread(target=tcp_reader, args=(buf, host, args.port, stop), daemon=True)
         thread.start()
-        start = time.monotonic()
-        next_tick = start
-        next_report = start + 5.0
-        while time.monotonic() < start + args.seconds:
-            now = time.monotonic()
+        start_ns = time.monotonic_ns()
+        total = args.seconds * 100
+        slot = 0
+        next_report = start_ns + 5_000_000_000
+        while slot < total:
+            next_tick = start_ns + slot * PERIOD_NS
+            now = time.monotonic_ns()
             if now < next_tick:
-                time.sleep(next_tick-now)
-            now = time.monotonic()
-            late = now - next_tick
-            if late > 0.010:
+                time.sleep((next_tick-now)/1e9)
+            now = time.monotonic_ns()
+            if now >= start_ns + total * PERIOD_NS:
                 with buf.lock:
-                    buf.stats.late_blocks += 1
-                    buf.stats.max_late_ms = max(buf.stats.max_late_ms, late*1000)
-                # No catch-up bursts after a scheduler stall.
-                next_tick = now
+                    buf.stats.missed_blocks += total-slot
+                break
+            late_ns = max(0, now-next_tick)
+            slot, skipped = scheduled_slot(start_ns, slot, now, total)
+            with buf.lock:
+                stats = buf.stats
+                stats.max_late_ms = max(stats.max_late_ms,late_ns/1e6)
+                if late_ns >= PERIOD_NS:
+                    stats.late_blocks += 1
+                stats.missed_blocks += skipped
+                if skipped == 0 and late_ns >= PERIOD_NS:
+                    stats.catchup_blocks += 1
+            if slot >= total:
+                break
+            if skipped:
+                buf.skip_gap()
+            wall0, cpu0 = time.monotonic_ns(), time.thread_time_ns()
             block = buf.take(args.gain_db)
+            cpu_ns = time.thread_time_ns()-cpu0
+            process_ns = time.monotonic_ns()-wall0
+            sink_ns = 0
             if proc:
                 if proc.poll() is not None:
                     raise RuntimeError("pacat exited")
+                sink0 = time.monotonic_ns()
                 write_bounded(proc.stdin.fileno(), block)
+                sink_ns = time.monotonic_ns()-sink0
             if buf.fault:
                 raise RuntimeError("suspected IEC61937 bitstream; muted, restart only after source check")
-            next_tick += BLOCK/RATE
+            with buf.lock:
+                stats.processed_blocks += 1
+                stats.process_wall_ns += process_ns
+                stats.process_cpu_ns += cpu_ns
+                stats.max_process_wall_ns = max(stats.max_process_wall_ns,process_ns)
+                stats.max_process_cpu_ns = max(stats.max_process_cpu_ns,cpu_ns)
+                stats.max_sink_write_ns = max(stats.max_sink_write_ns,sink_ns)
+            slot += 1
             if now >= next_report:
                 print(json.dumps(buf.snapshot()), file=sys.stderr, flush=True)
-                next_report = now + 5.0
+                next_report = now + 5_000_000_000
+        # The final 10 ms output block occupies its last scheduled interval.
+        # Keep the source open to the end of the declared observation window.
+        remaining = start_ns + total*PERIOD_NS - time.monotonic_ns()
+        if remaining > 0:
+            stop.wait(remaining/1e9)
     except KeyboardInterrupt:
         error = "interrupted"
     except (OSError, RuntimeError) as exc:
@@ -370,12 +518,27 @@ def run(args):
         report.update(buf.snapshot(), elapsed_s=round(time.monotonic()-started, 3),
                       error=error)
         report["digital_input_observed"] = report["rendered_frames"] > 0
-        report["pass"] = (error is None and report["digital_input_observed"]
+        report["expected_blocks"] = args.seconds*100
+        report["output_frames"] = report["rendered_frames"]+report["silent_frames"]
+        report["runtime_discarded_frames"] = report["discarded_frames"]-report["shutdown_flushed_frames"]
+        n = max(1, report["processed_blocks"])
+        report["avg_process_wall_ms"] = report["process_wall_ns"]/n/1e6
+        report["avg_process_cpu_ms"] = report["process_cpu_ns"]/n/1e6
+        report["max_process_wall_ms"] = report["max_process_wall_ns"]/1e6
+        report["max_process_cpu_ms"] = report["max_process_cpu_ns"]/1e6
+        report["max_sink_write_ms"] = report["max_sink_write_ns"]/1e6
+        report["continuity_pass"] = (error is None and report["digital_input_observed"]
                           and report["underruns"] == report["overruns"] == 0
                           and report["disconnects"] == 0 and report["connections"] == 1
                           and report["post_start_silent_frames"] == 0
                           and report["rendered_frames"] >= RATE * max(0.5, args.seconds-1)
-                          and report["late_blocks"] == 0 and report["incomplete_bytes"] == 0)
+                          and report["missed_blocks"] == 0 and report["incomplete_bytes"] == 0
+                          and report["runtime_discarded_frames"] == 0
+                          and report["output_frames"] == args.seconds*RATE)
+        # Keep the old strict deadline criterion visible; a recovered late
+        # delivery may preserve sample continuity but is not a clean deadline.
+        report["deadline_clean"] = report["late_blocks"] == 0 and report["missed_blocks"] == 0
+        report["pass"] = report["continuity_pass"] and report["deadline_clean"]
         if report_file:
             with report_file:
                 json.dump(report, report_file, indent=2)
@@ -412,6 +575,7 @@ def fixture(port, seconds, channels):
 
 def convert_stream(source, destination, roles, gain_db):
     frame_bytes = 2 * len(roles)
+    processor = PCMProcessor(roles, gain_db)
     pending = last = b""
     while True:
         chunk = source.read(16384)
@@ -424,7 +588,7 @@ def convert_stream(source, destination, roles, gain_db):
             raise ValueError("suspected IEC61937; refusing conversion")
         if frames:
             last = frames[-2:]
-            destination.write(remap(frames, roles, gain_db))
+            destination.write(processor.process(frames))
     if pending:
         raise ValueError("incomplete PCM frame at EOF")
     destination.flush()
@@ -443,6 +607,8 @@ def main():
     p.add_argument("--max-buffer-ms", type=int, default=200)
     p.add_argument("--gain-db", type=float, default=-18)
     p.add_argument("--clock-correction", choices=("off","adaptive"), default="off")
+    p.add_argument("--engine", choices=("auto","stdlib","numpy"), default="auto",
+                   help="auto selects NumPy when installed; stdlib needs no dependencies")
     p.add_argument("--pulse", action="store_true")
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--report")
